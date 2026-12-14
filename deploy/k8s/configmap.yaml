@@ -37,6 +37,7 @@ data:
   S3_PRESIGN_PUT_TTL_SEC: "900"
   S3_PRESIGN_GET_TTL_SEC: "300"
   S3_PRESIGN_CACHE_WINDOW_SEC: "3600"
+  S3_BROWSER_PROXY: "false"
 
   # Auth & OIDC (production strictly requires AUTH_MODE=oidc)
   # For OpenDesign / Vela Better Auth OIDC, set OIDC_ISSUER to "https://amr-api.open-design.ai/api/auth"

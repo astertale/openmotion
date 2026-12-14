@@ -8,6 +8,7 @@ import {
   type Fetcher,
 } from '../../gateway/network.ts';
 import type { Modality, Model } from '../../shared/gateway.ts';
+import { buildWandModel, isWandModelId, isWandTaskId } from '../../shared/wand-models.ts';
 import {
   generationOptions,
   resolveGenerationParameters,
@@ -27,6 +28,11 @@ import {
   type PlatformModelGateway,
   type TranscriptSegment,
 } from './model-gateway.ts';
+import { WandImageGateway, type WandGatewayOptions } from './wand-adapter.ts';
+import { TokenHubVideoGateway } from './tokenhub-video-adapter.ts';
+import { TokenHubAudioGateway } from './tokenhub-audio-adapter.ts';
+import { buildWandVideoModel, isTokenhubVideoModelId, isTokenhubVideoTaskId } from '../../shared/tokenhub-video-models.ts';
+import { buildWandMusicModel, buildWandSpeechModel, buildWandVoiceCloneModel, isTokenhubAudioModelId, isTokenhubAudioTaskId } from '../../shared/tokenhub-audio-models.ts';
 
 const VALID_MODEL_ID_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,179}$/;
 const VALID_REMOTE_ID_REGEX = /^[a-zA-Z0-9_-]{1,180}$/;
@@ -72,6 +78,8 @@ export interface OpenDesignGatewayOptions {
   mediaStreamer?: (url: string, init: RequestInit) => Promise<Response>;
   /** Optional Redis-backed model catalog cache. */
   cache?: ModelCatalogCache;
+  /** TokenHub WAND-Vega image generation (published when an API key is configured). */
+  wand?: WandGatewayOptions;
 }
 
 function normalizeCapabilities(row: Record<string, unknown>): Partial<Model> {
@@ -243,6 +251,9 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
   private readonly fetcher: Fetcher;
   private readonly mediaStreamer: (url: string, init: RequestInit) => Promise<Response>;
   private readonly cache?: ModelCatalogCache;
+  private readonly wand: WandImageGateway;
+  private readonly tokenhubVideo: TokenHubVideoGateway;
+  private readonly tokenhubAudio: TokenHubAudioGateway;
   private readonly allowHttpTargets: boolean;
 
   constructor(options: OpenDesignGatewayOptions) {
@@ -264,8 +275,11 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
       options.mediaStreamer ??
       (options.fetcher
         ? (url, init) => options.fetcher!(url, { ...init, redirect: 'follow' })
-        : (url, init) => streamMedia(url, init));
+        : (url, init) => streamMedia(url, init, 0, options.wand?.allowFakeIpFallback ?? false));
     this.cache = options.cache;
+    this.wand = new WandImageGateway(options.wand);
+    this.tokenhubVideo = new TokenHubVideoGateway(options.wand);
+    this.tokenhubAudio = new TokenHubAudioGateway(options.wand);
   }
 
   /**
@@ -432,6 +446,33 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
       liveModels.push(model);
     }
 
+    // WAND-Vega is served by TokenHub, so the live AMR catalogue never publishes it.
+    if (this.wand.configured && !seen.has('opendesign:wand')) {
+      const wandModel = buildWandModel();
+      const opts = generationOptions(wandModel);
+      if (opts) wandModel.generationOptions = opts;
+      liveModels.push(wandModel);
+    }
+
+    // TokenHub video is not an AMR model either: one public "WAND Video 1" row replaces the mocked
+    // video slot, while each Studio tab routes to its own upstream model inside the gateway.
+    if (this.tokenhubVideo.configured && !seen.has('opendesign:wand-video')) {
+      const wandVideo = buildWandVideoModel();
+      const opts = generationOptions(wandVideo);
+      if (opts) wandVideo.generationOptions = opts;
+      liveModels.push(wandVideo);
+    }
+
+    // MiniMax music, speech and voice cloning are TokenHub-served too; all share the same key.
+    if (this.tokenhubAudio.configured) {
+      for (const audioModel of [buildWandMusicModel(), buildWandSpeechModel(), buildWandVoiceCloneModel()]) {
+        if (seen.has(audioModel.id)) continue;
+        const opts = generationOptions(audioModel);
+        if (opts) audioModel.generationOptions = opts;
+        liveModels.push(audioModel);
+      }
+    }
+
     if (this.cache) {
       if (liveModels.length > 0) {
         await this.cache.set(cacheKey, JSON.stringify(liveModels), MODEL_CACHE_TTL_SEC);
@@ -544,6 +585,11 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
       throw new GatewayError('provider_error', 'OpenDesign did not accept the reference upload');
     }
 
+    // A following TokenHub submission (WAND image, WAND/MiniMax/Kling video) reads the bytes
+    // instead of this AMR asset, because TokenHub takes URLs or data URLs.
+    const reference = { bytes: Buffer.from(input.bytes), mimeType: input.mimeType };
+    this.wand.rememberReference(assetId, reference);
+    this.tokenhubVideo.rememberReference(assetId, reference);
     return { remoteAssetId: assetId };
   }
 
@@ -555,6 +601,8 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
     ctx: GatewayCallContext,
     input: GatewaySubmitInput,
   ): Promise<{ remoteTaskId: string }> {
+    if (isWandModelId(input.modelId)) return this.wand.submitTask(ctx, input);
+
     const modelForValidation: Model = input.model ?? {
       id: `opendesign:${input.modelId}`,
       provider: 'opendesign',
@@ -568,6 +616,12 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
     const hasInputs = input.inputs.length > 0;
     const resolved = resolveGenerationParameters(modelForValidation, input.parameters, hasInputs);
     validateGenerationOptions(modelForValidation, resolved, hasInputs);
+
+    // TokenHub video routes take provider-native payloads; validation above already ran.
+    if (isTokenhubVideoModelId(input.modelId)) return this.tokenhubVideo.submitTask(ctx, { ...input, parameters: resolved });
+
+    // MiniMax music/speech are synchronous: the paid call runs here and the poll reads its result.
+    if (isTokenhubAudioModelId(input.modelId)) return this.tokenhubAudio.submitTask(ctx, { ...input, parameters: resolved });
 
     const mediaApi = `${this.apiUrl}/api/v1/media`;
     const isAudio = input.modality === 'audio';
@@ -686,6 +740,9 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
     ctx: GatewayCallContext,
     input: { modality: Modality; remoteTaskId: string },
   ): Promise<GatewayTaskPollResult> {
+    if (isTokenhubVideoTaskId(input.remoteTaskId)) return this.tokenhubVideo.pollTask(ctx, input);
+    if (isTokenhubAudioTaskId(input.remoteTaskId)) return this.tokenhubAudio.pollTask(ctx, input);
+    if (isWandTaskId(input.remoteTaskId)) return this.wand.pollTask(ctx, input);
     if (!VALID_REMOTE_ID_REGEX.test(input.remoteTaskId)) {
       throw new GatewayError('invalid_request', 'Invalid OpenDesign task ID', { status: 400 });
     }

@@ -38,6 +38,14 @@ import {
   type OAuth21Config,
 } from './oauth21.ts';
 import { resolveBrowserAuthHost } from './hosts.ts';
+import {
+  hashLocalPassword,
+  normalizeLocalDisplayName,
+  normalizeLocalEmail,
+  renderLocalAuthHtml,
+  validateLocalPassword,
+  verifyLocalPassword,
+} from './local.ts';
 import { OidcService, oidcConfigFromAppConfig } from './oidc.ts';
 import { createPat, listPats, revokePat } from './pat.ts';
 import {
@@ -715,6 +723,15 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     if (deps.config.AUTH_MODE === 'dev') {
       return c.redirect(returnTo, 302);
     }
+    if (deps.config.AUTH_MODE === 'local') {
+      return c.html(
+        renderLocalAuthHtml({
+          returnTo,
+          mode: c.req.query('mode') === 'register' ? 'register' : 'login',
+        }),
+        200,
+      );
+    }
     if (!oidc) {
       return c.json({ code: 'SERVICE_UNAVAILABLE', error: 'OIDC service is not configured' }, 503);
     }
@@ -803,7 +820,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     const host = c.get('browserAuthHost');
     const secureCookie = isHttpsOrigin(host.origin);
     const oidc = host.additional ? additionalOidc.get(host.origin) : deps.oidc;
-    if (deps.config.AUTH_MODE === 'dev') {
+    if (deps.config.AUTH_MODE === 'dev' || deps.config.AUTH_MODE === 'local') {
       return c.redirect('/', 302);
     }
     if (!oidc) {
@@ -969,6 +986,76 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
       throw error;
     }
   });
+
+  // Local account signup / sign-in (AUTH_MODE=local). Uses the same PG session store as OIDC.
+  for (const action of ['login', 'register'] as const) {
+    app.post(`/auth/local/${action}`, async (c) => {
+      if (deps.config.AUTH_MODE !== 'local') {
+        return c.json({ code: 'NOT_FOUND', error: 'Local account authentication is not enabled' }, 404);
+      }
+      const host = c.get('browserAuthHost');
+      const secureCookie = isHttpsOrigin(host.origin);
+      if (!verifyCsrfOrigin(c.req.raw, host.origin)) {
+        return c.json({ code: 'FORBIDDEN', error: 'CSRF Origin check failed' }, 403);
+      }
+      const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!body || typeof body !== 'object') {
+        return c.json({ code: 'INVALID_ARGUMENT', error: '请求格式无效。' }, 400);
+      }
+      const email = normalizeLocalEmail(body.email);
+      if (!email) {
+        return c.json({ code: 'INVALID_ARGUMENT', error: '请输入有效的邮箱地址。' }, 400);
+      }
+      const returnTo = assertSafeReturnTo(typeof body.returnTo === 'string' ? body.returnTo : undefined);
+      let userId: string;
+      let workspaceId: string;
+      if (action === 'login') {
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (!password) {
+          return c.json({ code: 'INVALID_ARGUMENT', error: '请输入密码。' }, 400);
+        }
+        const account = await deps.store.findLocalAccountByEmail(email);
+        if (!account || !verifyLocalPassword(password, account.credential.passwordHash)) {
+          return c.json({ code: 'UNAUTHORIZED', error: '邮箱或密码不正确。' }, 401);
+        }
+        userId = account.user.id;
+        workspaceId = account.workspace.id;
+      } else {
+        const password = validateLocalPassword(body.password);
+        if (!password) {
+          return c.json({ code: 'INVALID_ARGUMENT', error: '密码长度需为 8–128 个字符。' }, 400);
+        }
+        if (await deps.store.findLocalAccountByEmail(email)) {
+          return c.json({ code: 'INVALID_ARGUMENT', error: '该邮箱已注册，请直接登录。' }, 409);
+        }
+        const displayName = normalizeLocalDisplayName(body.displayName, email);
+        const membership = await deps.store.createLocalAccount({
+          email,
+          displayName,
+          passwordHash: hashLocalPassword(password),
+        });
+        userId = membership.user.id;
+        workspaceId = membership.workspace.id;
+      }
+      const session = await createBrowserSession(deps.store, {
+        userId,
+        workspaceId,
+        ttlSec: DEFAULT_SESSION_TTL_SEC,
+      });
+      c.header(
+        'Set-Cookie',
+        serializeCookie(SESSION_COOKIE_NAME, session.token, {
+          httpOnly: true,
+          secure: secureCookie,
+          sameSite: 'Lax',
+          path: '/',
+          maxAgeSec: DEFAULT_SESSION_TTL_SEC,
+        }),
+        { append: true },
+      );
+      return c.json({ ok: true, returnTo, userId, workspaceId }, action === 'register' ? 201 : 200);
+    });
+  }
 
   app.post('/auth/logout', async (c) => {
     const host = c.get('browserAuthHost');

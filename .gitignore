@@ -12,6 +12,8 @@ node_modules/
 .env.*
 !.env.example
 !.env.development
+# Local deployment secrets (TOKENHUB_API_KEY, ...) never leave the machine.
+deploy/.env
 *.log
 .tools/
 .motion-data/

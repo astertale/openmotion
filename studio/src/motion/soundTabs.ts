@@ -1,8 +1,8 @@
 import { classifyAudioKind, isAudioKind, isSfxModelText, type AudioKind } from '../../../shared/audio-kind';
 import type { Model } from '../../../shared/gateway';
 
-export type SoundLiveTabId = 'music' | 'sfx' | 'speech';
-export type SoundSoonTabId = 'voice-clone' | 'voice-changer' | 'dubbing' | 'stems';
+export type SoundLiveTabId = 'music' | 'sfx' | 'speech' | 'voice-clone';
+export type SoundSoonTabId = 'voice-changer' | 'dubbing' | 'stems';
 export type SoundTabId = SoundLiveTabId | SoundSoonTabId;
 export type SoundTabGroupId = 'create' | 'voice' | 'post';
 
@@ -55,14 +55,9 @@ export const SOUND_TABS: readonly SoundTabDefinition[] = [
     group: 'voice',
     label: 'Voice cloning',
     icon: 'mic-line',
-    status: 'soon',
+    status: 'live',
     backingScene: 'speech',
     pivotTab: 'speech',
-    pipeline: [
-      { icon: 'mic-line', label: 'Voice sample', spec: '10–30s audio' },
-      { icon: 'voiceprint-line', label: 'Voice profile', spec: 'Reusable ID' },
-      { icon: 'volume-up-line', label: 'New speech', spec: 'Your voice' },
-    ],
   },
   {
     id: 'voice-changer',

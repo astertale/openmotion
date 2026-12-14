@@ -1,4 +1,11 @@
 import type { Model } from './gateway.ts';
+import {
+  MINIMAX_SPEECH_SPEED,
+  MINIMAX_SPEECH_VOICES,
+  WAND_MUSIC_MODEL_ID,
+  WAND_SPEECH_MODEL_ID,
+  WAND_VOICE_CLONE_MODEL_ID,
+} from './tokenhub-audio-models.ts';
 
 export type GenerationOption = {
   key: string; label: string; kind: 'choice' | 'number' | 'boolean' | 'text';
@@ -27,6 +34,8 @@ const cloudSpeechVoices: Record<string, { value: string; label: string; previewU
     ['nPczCjzI2devNBz1zQrb', 'Brian · Male', 'https://storage.googleapis.com/eleven-public-prod/premade/voices/nPczCjzI2devNBz1zQrb/2dd3e72c-4fd3-42f1-93ea-abc5d4e5aa1d.mp3'],
     ['pFZP5JQG7iQjIQuC4Bku', 'Lily · Female', 'https://storage.googleapis.com/eleven-public-prod/premade/voices/pFZP5JQG7iQjIQuC4Bku/89b68b35-b3dd-4348-a84a-a3c13a3c2b30.mp3'],
   ].map(([value, label, previewUrl]) => ({ value, label, previewUrl })),
+  // MiniMax system voices behind "MiniMax Speech 2.8 HD"; cloned voice IDs pass through as custom values.
+  [WAND_SPEECH_MODEL_ID]: MINIMAX_SPEECH_VOICES.map(voice => ({ ...voice })),
 };
 const knownVoiceLabels = new Map<string, string>(
   Object.values(cloudSpeechVoices).flat().map(voice => [voice.value, voice.label.split('·')[0].trim()]),
@@ -51,7 +60,10 @@ export function defaultSpeechVoiceId(modelId?: string): string | undefined {
   if (bare === 'fal-ai/kokoro/american-english') return 'af_heart';
   return undefined;
 }
-const cloudSpeech = (model: Model) => ['opendesign', 'account'].includes(model.provider) && model.mode === 'text-to-speech';
+// Voice cloning takes no voice or speed parameters: the sample itself defines the voice.
+const cloudSpeech = (model: Model) => ['opendesign', 'account'].includes(model.provider)
+  && model.mode === 'text-to-speech'
+  && model.modelId !== WAND_VOICE_CLONE_MODEL_ID;
 // Own keys only: a model ID such as `constructor` must not resolve to an Object prototype member.
 const checkedVoices = (model: Model) => Object.hasOwn(cloudSpeechVoices, model.modelId) ? cloudSpeechVoices[model.modelId] : undefined;
 /** Parameters a request starts from: the model's saved defaults, and for OpenDesign speech its first checked voice.
@@ -418,11 +430,21 @@ export function generationOptions(model: Model, hasInputImage = false): Generati
   }
   // Speech models without checked voices keep a free voice ID: the API publishes no voice list.
   // Eleven v3 has no speed control: ElevenLabs does not apply speed to v3, and 0.8x/1.2x produced the same duration.
-  if (cloudSpeech(model)) { const voices = checkedVoices(model); fields = [voices ? { key: 'voice', label: 'Speech voice', kind: 'choice', choices: voices, default: voices[0].value, allowCustom: true } : text('voice', 'Voice ID', true)]; }
+  if (cloudSpeech(model)) {
+    const voices = checkedVoices(model);
+    const speechFields: GenerationOption[] = [voices ? { key: 'voice', label: 'Speech voice', kind: 'choice', choices: voices, default: voices[0].value, allowCustom: true } : text('voice', 'Voice ID', true)];
+    if (model.modelId === WAND_SPEECH_MODEL_ID) speechFields.push(number('speed', 'Speech speed', MINIMAX_SPEECH_SPEED.default, MINIMAX_SPEECH_SPEED.min, MINIMAX_SPEECH_SPEED.max, 0.1));
+    fields = speechFields;
+  }
   // ElevenLabs documents up to 600 s, but the media gateway gives each music request 360 s, and
   // 599–600 s requests ended with an unknown outcome. Keep to the five minutes the Music overview documents.
   if (model.provider === 'opendesign' && model.modelId === 'elevenlabs-music-v2' && model.mode === 'text-to-audio') {
     fields = [number('music_length_ms', 'Duration (seconds)', undefined, 3000, 300000, 1000)];
+  }
+  // MiniMax Music 3.0 writes lyrics automatically unless an instrumental is requested; the gender
+  // preference only applies to sung vocals.
+  if (model.provider === 'opendesign' && model.modelId === WAND_MUSIC_MODEL_ID && model.mode === 'text-to-audio') {
+    fields = [toggle('instrumental', 'Instrumental only'), choice('vocal_gender', 'Vocal gender', ['female', 'male'])];
   }
   // The connector's `audio music --duration` takes whole seconds; music models publish no duration range.
   if (model.provider === 'account' && model.modality === 'audio' && model.mode === 'text-to-audio') fields = [number('duration', 'Duration (seconds)', undefined, 1)];

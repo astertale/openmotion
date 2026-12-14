@@ -24,7 +24,7 @@ import type { StudioCreation } from './CreativeWorkspace';
 import { studioExamples } from './sceneShowcase';
 import { isFeatureScene, needsImage, sceneFeature, sceneVideoFeature } from './creativeStudios';
 import { imageFeaturePrompt, imageFeaturePromptPrefix, imageFeatures, relightControls, type RelightChoices } from '../../../shared/image-features';
-import { defaultVideoFeatureChoice, videoFeatureParameters, videoFeaturePrompt, videoFeaturePromptPrefix, videoFeatures } from '../../../shared/video-features';
+import { defaultVideoFeatureChoice, videoFeatureChoiceParameters, videoFeatureParameters, videoFeaturePrompt, videoFeaturePromptPrefix, videoFeatures, videoPromptLimit } from '../../../shared/video-features';
 import { FieldTextarea } from '../components/ui/FormField';
 import { Select } from '../components/ui/Select';
 import { attachableReferenceLimit, creationModels } from './creationModels';
@@ -215,12 +215,13 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   const kind = creationKinds.find(k => k.id === draft.modality)!;
   const latest = jobs.find(job => job.id === taskId);
   const prefix = feature ? imageFeaturePromptPrefix(feature, draft.relight)
-    : videoFeature ? videoFeaturePromptPrefix(videoFeature, draft.videoChoices) : '';
-  const promptLimit = MAX_GENERATION_PROMPT_LENGTH - prefix.length;
+    : videoFeature ? videoFeaturePromptPrefix(videoFeature, draft.videoChoices, parameterModel ?? undefined) : '';
+  // TokenHub video routes publish smaller prompt ceilings (e.g. Kling 3072) than the app-wide limit.
+  const promptLimit = Math.min(MAX_GENERATION_PROMPT_LENGTH, videoPromptLimit(parameterModel ?? undefined, videoFeature) ?? MAX_GENERATION_PROMPT_LENGTH) - prefix.length;
   const composedPrompt = (feature
     ? imageFeaturePrompt(feature, draft.prompt, draft.relight)
     : videoFeature
-      ? videoFeaturePrompt(videoFeature, draft.prompt, draft.videoChoices)
+      ? videoFeaturePrompt(videoFeature, draft.prompt, draft.videoChoices, parameterModel ?? undefined)
       : draft.prompt
   ).trim();
   const trimmedPromptLength = draft.prompt.trim().length;
@@ -248,7 +249,11 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
         if (effectiveVoice) parsed.voice = effectiveVoice;
       }
       const prompt = composedPrompt;
-      const submittedParameters = { ...parsed, ...featureRule?.parameters };
+      const submittedParameters = {
+        ...parsed,
+        ...featureRule?.parameters,
+        ...(videoFeature ? videoFeatureChoiceParameters(videoFeature, draft.videoChoices, selected) : {}),
+      };
       const result = await assetRequest<{ job: GenerationJob }>({ action: 'generate', requestId: crypto.randomUUID(), modality: draft.modality, prompt, model: selected.id, mode: selected.mode, parameters: submittedParameters,
         ...(draft.target ? { assetId: draft.target.asset.id, parentVersionId: draft.target.versionId } : {}), references: draft.references.map(r => r.reference) });
       if (mounted.current) {

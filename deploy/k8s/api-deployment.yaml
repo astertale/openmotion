@@ -184,6 +184,11 @@ spec:
                 configMapKeyRef:
                   name: openmotion-config
                   key: S3_FORCE_PATH_STYLE
+            - name: S3_BROWSER_PROXY
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: S3_BROWSER_PROXY
             - name: S3_PRESIGN_PUT_TTL_SEC
               valueFrom:
                 configMapKeyRef:

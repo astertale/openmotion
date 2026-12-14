@@ -28,9 +28,10 @@ export function buildOpenDesignPreviewModels(): Model[] {
               nativeOptions: {
                 resolutions: video.resolutions,
                 ratios:
-                  entry.modelId === 'wan-2.7'
-                    ? ['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive']
-                    : ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'],
+                  video.ratios
+                    ?? (entry.modelId === 'wan-2.7'
+                      ? ['16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive']
+                      : ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive']),
                 durations: {
                   default: video.durations.default,
                   values: Array.from(

@@ -144,10 +144,12 @@ const rawConfigSchema = z.object({
   S3_PRESIGN_PUT_TTL_SEC: z.coerce.number().int().min(30).max(86_400).default(900),
   S3_PRESIGN_GET_TTL_SEC: z.coerce.number().int().min(30).max(86_400).default(300),
   S3_PRESIGN_CACHE_WINDOW_SEC: z.coerce.number().int().positive().default(3600),
+  // Opt-in: hand browsers same-origin `/motion-api/storage/*` URLs instead of S3 presigned URLs
+  S3_BROWSER_PROXY: booleanEnv.default(false),
 
   // Auth & sessions
   TEXT_PATCH_WRITES: booleanEnv.default(false),
-  AUTH_MODE: z.enum(['oidc', 'dev']).default('oidc'),
+  AUTH_MODE: z.enum(['oidc', 'dev', 'local']).default('oidc'),
   ALLOW_INSECURE_DEV_AUTH: booleanEnv.default(false),
   DEV_WORKSPACE_ID: z.string().uuid().default('00000000-0000-4000-8000-000000000001'),
   DEV_USER_ID: z.string().uuid().default('00000000-0000-4000-8000-000000000002'),
@@ -174,6 +176,10 @@ const rawConfigSchema = z.object({
   OAUTH_DCR_ALLOWED_HTTPS_HOSTS: optionalNonEmptyString,
   OAUTH_DCR_BLOCKED_HTTPS_HOSTS: optionalNonEmptyString,
   OAUTH_DCR_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).max(1000).default(30),
+
+  // TokenHub WAND-Vega image generation (see docs: WAND 生图调用指南, product/1823)
+  TOKENHUB_API_URL: z.string().url().default('https://tokenhub.tencentmaas.com'),
+  TOKENHUB_API_KEY: optionalNonEmptyString,
 
   // Unified OpenDesign Model Gateway & AMR Identity
   MODEL_GATEWAY_MODE: z.enum(['opendesign', 'mock']).default('opendesign'),
@@ -261,6 +267,15 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       throw new Error(`INVALID_CONFIG: AUTH_MODE=oidc requires ${missing.join(', ')}`);
     }
   }
+  if (
+    config.WORKER_ROLE === 'api' &&
+    config.AUTH_MODE === 'local' &&
+    (!config.SESSION_SECRET || config.SESSION_SECRET.length < 32)
+  ) {
+    throw new Error(
+      'INVALID_CONFIG: AUTH_MODE=local requires SESSION_SECRET (minimum 32 characters)',
+    );
+  }
 
   validateOidcTrustedHosts(config);
 
@@ -273,6 +288,12 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   ) {
     throw new Error(
       'INVALID_CONFIG: MODEL_GATEWAY_MODE=opendesign requires OPENDESIGN_INTERNAL_API_TOKEN (or OPENDESIGN_S2S_API_KEY; set MODEL_GATEWAY_MODE=mock for local dev/tests).',
+    );
+  }
+
+  if (config.S3_BROWSER_PROXY && (!config.S3_ENDPOINT || !config.S3_FORCE_PATH_STYLE)) {
+    throw new Error(
+      'INVALID_CONFIG: S3_BROWSER_PROXY=true requires an explicit S3_ENDPOINT and S3_FORCE_PATH_STYLE=true.',
     );
   }
 

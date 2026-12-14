@@ -34,6 +34,7 @@ import {
   type StoragePort,
 } from '../contracts/storage.ts';
 import { isSha256Hex, isUuid } from '../../shared/project-validation.ts';
+import { StorageBrowserProxy } from './storage-proxy.ts';
 
 const SAFE_SPEC_REGEX = /^[a-z0-9_-]{1,64}$/;
 const SAFE_SEGMENT_REGEX = /^[a-zA-Z0-9._-]{1,160}$/;
@@ -314,6 +315,11 @@ export interface StorageServiceOptions {
   defaultPresignGetTtlSec?: number;
   defaultPresignCacheWindowSec?: number;
   publicOrigin?: string;
+  /**
+   * Rewrite presigned URLs to the same-origin browser proxy (`/motion-api/storage/*`).
+   * Requires an explicit `endpoint` with path-style addressing (`forcePathStyle`).
+   */
+  browserProxy?: boolean;
 }
 
 export interface StoragePresignGetOptions extends PresignGetOptions {
@@ -368,6 +374,7 @@ export class StorageService implements StoragePort {
   private readonly defaultPresignGetTtlSec: number;
   private readonly defaultPresignCacheWindowSec: number;
   private readonly publicOrigin?: string;
+  readonly browserProxy?: StorageBrowserProxy;
 
   constructor(options: StorageServiceOptions) {
     this.bucket = options.bucket;
@@ -383,6 +390,23 @@ export class StorageService implements StoragePort {
     this.defaultPresignCacheWindowSec =
       options.defaultPresignCacheWindowSec ?? DEFAULT_PRESIGN_CACHE_WINDOW_SEC;
     this.publicOrigin = options.publicOrigin;
+    if (options.browserProxy) {
+      if (!options.endpoint || options.forcePathStyle === false) {
+        throw new Error(
+          'STORAGE_PROXY: S3 browser proxy requires an explicit S3 endpoint and path-style addressing.',
+        );
+      }
+      this.browserProxy = new StorageBrowserProxy({
+        bucket: options.bucket,
+        endpoint: options.endpoint,
+        publicEndpoint: options.publicEndpoint,
+      });
+    }
+  }
+
+  /** Browser-facing form of a presigned URL (same-origin when the browser proxy is enabled). */
+  private toBrowserUrl(presignedUrl: string, skipBrowserProxy?: boolean): string {
+    return skipBrowserProxy || !this.browserProxy ? presignedUrl : this.browserProxy.rewrite(presignedUrl);
   }
 
   private revisionStore(): TextRevisionStorage {
@@ -609,9 +633,12 @@ export class StorageService implements StoragePort {
       ContentType: options.contentType,
       ...(options.contentLength !== undefined ? { ContentLength: options.contentLength } : {}),
     });
-    return getSignedUrl(this.signerClient, command, {
-      expiresIn: options.expiresInSec ?? this.defaultPresignPutTtlSec,
-    });
+    return this.toBrowserUrl(
+      await getSignedUrl(this.signerClient, command, {
+        expiresIn: options.expiresInSec ?? this.defaultPresignPutTtlSec,
+      }),
+      options.skipBrowserProxy,
+    );
   }
 
   async presignGet(key: string, options: StoragePresignGetOptions = {}): Promise<string> {
@@ -652,10 +679,13 @@ export class StorageService implements StoragePort {
       ...(options.responseContentType ? { ResponseContentType: options.responseContentType } : {}),
       ...(responseCacheControl ? { ResponseCacheControl: responseCacheControl } : {}),
     });
-    return getSignedUrl(this.signerClient, command, {
-      expiresIn,
-      ...(signingDate ? { signingDate } : {}),
-    });
+    return this.toBrowserUrl(
+      await getSignedUrl(this.signerClient, command, {
+        expiresIn,
+        ...(signingDate ? { signingDate } : {}),
+      }),
+      options.skipBrowserProxy,
+    );
   }
 
   async createMultipartUpload(key: string, contentType: string): Promise<{ uploadId: string }> {
@@ -687,9 +717,12 @@ export class StorageService implements StoragePort {
       PartNumber: partNumber,
       ...(options.contentLength !== undefined ? { ContentLength: options.contentLength } : {}),
     });
-    return getSignedUrl(this.signerClient, command, {
-      expiresIn: options.expiresInSec ?? this.defaultPresignPutTtlSec,
-    });
+    return this.toBrowserUrl(
+      await getSignedUrl(this.signerClient, command, {
+        expiresIn: options.expiresInSec ?? this.defaultPresignPutTtlSec,
+      }),
+      options.skipBrowserProxy,
+    );
   }
 
   async listMultipartParts(key: string, uploadId: string): Promise<MultipartPartInfo[]> {

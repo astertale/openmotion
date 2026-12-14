@@ -1,6 +1,12 @@
 import type { Model } from './gateway.ts';
 import { generationOptions, type GenerationOption } from './generation-options.ts';
 import { isOpenDesignProvider, modelCapabilities, type MediaCapabilities } from './model-capabilities.ts';
+import {
+  VIDEO_ROUTE_PARAM,
+  WAND_VIDEO_MODEL_ID,
+  tokenhubVideoRoutePromptLimit,
+  type TokenhubVideoRoute,
+} from './tokenhub-video-models.ts';
 
 export { isOpenDesignProvider };
 
@@ -13,7 +19,10 @@ export type OpenDesignVideoEntry = {
   tagline: string;
   durations: { min: number; max: number; default: number };
   resolutions: readonly string[];
+  /** Fixed value list; the first entry is the default the menu publishes. */
+  ratios?: readonly string[];
 };
+
 
 /**
  * OpenDesign video models verified against core/amr main + live API (2026-11-20).
@@ -43,6 +52,15 @@ export const openDesignVideoModels: readonly OpenDesignVideoEntry[] = [
     tagline: '2–15s 720p/1080p video with built-in synchronized audio.',
     durations: { min: 2, max: 15, default: 5 },
     resolutions: ['720p', '1080p'],
+  },
+  {
+    modelId: WAND_VIDEO_MODEL_ID,
+    label: 'WAND Video 1',
+    badge: 'Popular',
+    tagline: '4–15s video at 768P–4K with first/last frame control.',
+    durations: { min: 4, max: 15, default: 5 },
+    resolutions: ['768P', '1080P', '2K', '4K'],
+    ratios: ['adaptive', '16:9', '9:16', '4:3', '3:4', '1:1', '21:9'],
   },
 ];
 
@@ -81,7 +99,7 @@ export const videoFeatures: Record<VideoFeatureId, VideoFeatureSpec> = {
   'camera-control': {
     id: 'camera-control',
     requires: capabilities => capabilities.video.textToVideo,
-    recommended: 'doubao-seedance-2-5-260628',
+    recommended: WAND_VIDEO_MODEL_ID,
     controls: [
       {
         key: 'movement',
@@ -110,7 +128,7 @@ export const videoFeatures: Record<VideoFeatureId, VideoFeatureSpec> = {
   'multi-shot': {
     id: 'multi-shot',
     requires: capabilities => capabilities.video.textToVideo,
-    recommended: 'doubao-seedance-2-5-260628',
+    recommended: WAND_VIDEO_MODEL_ID,
     defaultDuration: 10,
     controls: [
       {
@@ -146,12 +164,27 @@ export function defaultVideoFeatureChoices(feature: VideoFeatureId): VideoFeatur
   return Object.fromEntries(videoFeatures[feature].controls.map(control => [control.key, defaultVideoFeatureChoice(control).value]));
 }
 
-export function videoFeaturePrompt(feature: VideoFeatureId, prompt: string, choices: VideoFeatureChoices = {}): string {
+/** WAND Video 1's multi-shot tab is served by Kling, whose `shot n, m, words;` template is built in the gateway. */
+const tokenhubShotRoute = (feature: VideoFeatureId, model?: Pick<Model, 'modelId'>) =>
+  feature === 'multi-shot' && model?.modelId === WAND_VIDEO_MODEL_ID;
+
+export function videoFeaturePrompt(
+  feature: VideoFeatureId,
+  prompt: string,
+  choices: VideoFeatureChoices = {},
+  model?: Pick<Model, 'modelId'>,
+): string {
   const userText = prompt.trim();
-  return userText ? videoFeaturePromptPrefix(feature, choices) + userText : '';
+  return userText ? videoFeaturePromptPrefix(feature, choices, model) + userText : '';
 }
 
-export function videoFeaturePromptPrefix(feature: VideoFeatureId, choices: VideoFeatureChoices = {}): string {
+export function videoFeaturePromptPrefix(
+  feature: VideoFeatureId,
+  choices: VideoFeatureChoices = {},
+  model?: Pick<Model, 'modelId'>,
+): string {
+  // The multi-shot tab sends the shot count/style as parameters, so the user text stays clean.
+  if (tokenhubShotRoute(feature, model)) return '';
   const spec = videoFeatures[feature];
   const parts = spec.controls.map(control => {
     const selected = control.choices.find(choice => choice.value === choices[control.key]) ?? defaultVideoFeatureChoice(control);
@@ -163,10 +196,43 @@ export function videoFeaturePromptPrefix(feature: VideoFeatureId, choices: Video
   return `Multi-shot direction: ${parts.join(', ')}. Story: `;
 }
 
+/**
+ * Studio choices that the gateway matches natively: WAND Video 1 carries the tab route, and the
+ * multi-shot tab also sends its shot count and progression style so Kling's template can be built.
+ * Other models keep these choices in the prompt.
+ */
+export function videoFeatureChoiceParameters(
+  feature: VideoFeatureId,
+  choices: VideoFeatureChoices = {},
+  model?: Pick<Model, 'modelId'>,
+): Record<string, unknown> {
+  if (model?.modelId !== WAND_VIDEO_MODEL_ID) return {};
+  const route: TokenhubVideoRoute = feature === 'camera-control' ? 'camera-control' : 'multi-shot';
+  const parameters: Record<string, unknown> = { [VIDEO_ROUTE_PARAM]: route };
+  if (feature !== 'multi-shot') return parameters;
+  const selected = (key: string) => {
+    const control = videoFeatures[feature].controls.find(item => item.key === key);
+    if (!control) return undefined;
+    return control.choices.find(choice => choice.value === choices[key]) ?? defaultVideoFeatureChoice(control);
+  };
+  return {
+    ...parameters,
+    multi_shot_count: Number(selected('shots')?.value ?? 3),
+    multi_shot_style: selected('style')?.value ?? 'narrative',
+  };
+}
+
+/** Prompt ceiling of the upstream route WAND Video 1 dispatches to for this tab. */
+export function videoPromptLimit(model?: Pick<Model, 'modelId'>, feature?: VideoFeatureId): number | undefined {
+  if (model?.modelId !== WAND_VIDEO_MODEL_ID) return undefined;
+  return tokenhubVideoRoutePromptLimit(feature);
+}
+
 /** Pure capability check (provider-agnostic): whether a model can run this video feature. */
 export function videoFeatureCapable(feature: VideoFeatureId, model: Model): boolean {
   return model.modality === 'video' && videoFeatures[feature].requires(modelCapabilities(model));
 }
+
 
 /** Studio feature eligibility: OpenDesign route plus the required model capabilities. */
 export function videoFeatureSupported(feature: VideoFeatureId, model: Model): boolean {

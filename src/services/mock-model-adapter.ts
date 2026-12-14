@@ -4,6 +4,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { deflateSync } from 'node:zlib';
 import type { Modality, Model } from '../../shared/gateway.ts';
 import { generationOptions } from '../../shared/generation-options.ts';
+import { buildWandModel, isWandModelId, isWandTaskId } from '../../shared/wand-models.ts';
+import { buildWandVideoModel, isTokenhubVideoModelId, isTokenhubVideoTaskId } from '../../shared/tokenhub-video-models.ts';
+import { buildWandMusicModel, buildWandSpeechModel, buildWandVoiceCloneModel, isTokenhubAudioModelId, isTokenhubAudioTaskId } from '../../shared/tokenhub-audio-models.ts';
+import { WandImageGateway, type WandGatewayOptions } from './wand-adapter.ts';
+import { TokenHubVideoGateway } from './tokenhub-video-adapter.ts';
+import { TokenHubAudioGateway } from './tokenhub-audio-adapter.ts';
 import {
   GatewayError,
   buildGatewayPollError,
@@ -296,6 +302,8 @@ export interface MockModelGatewayOptions {
   delayMs?: number;
   pollCountBeforeSuccess?: number;
   failCode?: string;
+  /** With a TokenHub key "WAND Image 1" replaces Mock Image 1 and calls the real WAND API. */
+  wand?: WandGatewayOptions;
 }
 
 interface MockTaskState {
@@ -309,7 +317,7 @@ interface MockTaskState {
   cancelled?: boolean;
 }
 
-function buildMockCatalog(): Model[] {
+function buildMockCatalog(wandConfigured = false): Model[] {
   const catalog: Model[] = [
     {
       id: 'opendesign:mock-image-1',
@@ -379,6 +387,23 @@ function buildMockCatalog(): Model[] {
       source: 'live',
     },
   ];
+  // With a TokenHub key the image slot is the real "WAND Image 1" (same composer profile as
+  // Mock Image 1); without one the offline fixture stays so mock mode needs no credentials.
+  if (wandConfigured) {
+    const imageIndex = catalog.findIndex(model => model.id === 'opendesign:mock-image-1');
+    catalog.splice(imageIndex, 1, buildWandModel());
+    // The video slot becomes the real TokenHub route as well: one public "WAND Video 1" row
+    // replaces Mock Video 1, and the gateway picks MiniMax H3 / Kling per Studio tab.
+    const videoIndex = catalog.findIndex(model => model.id === 'opendesign:mock-video-1');
+    catalog.splice(videoIndex, 1, buildWandVideoModel());
+    // Music and speech become the real MiniMax routes; the same key powers both audio tabs.
+    const speechIndex = catalog.findIndex(model => model.id === 'opendesign:mock-speech-1');
+    if (speechIndex >= 0) catalog.splice(speechIndex, 1, buildWandSpeechModel());
+    const musicIndex = catalog.findIndex(model => model.id === 'opendesign:mock-music-1');
+    if (musicIndex >= 0) catalog.splice(musicIndex, 1, buildWandMusicModel());
+    // Voice cloning has no offline fixture: it appears only when TokenHub credentials are present.
+    catalog.push(buildWandVoiceCloneModel());
+  }
   for (const model of catalog) {
     const opts = generationOptions(model);
     if (opts) model.generationOptions = opts;
@@ -398,6 +423,9 @@ export class MockModelGateway implements PlatformModelGateway {
   private readonly pollCountBeforeSuccess: number;
   private readonly defaultFailCode?: string;
   private readonly catalog: Model[];
+  private readonly wand: WandImageGateway;
+  private readonly tokenhubVideo: TokenHubVideoGateway;
+  private readonly tokenhubAudio: TokenHubAudioGateway;
   private readonly tasks = new Map<string, MockTaskState>();
   private readonly idempotencyTasks = new Map<string, string>();
   private readonly uploadedRefs = new Map<string, { bytes: Buffer; mimeType: string }>();
@@ -406,7 +434,10 @@ export class MockModelGateway implements PlatformModelGateway {
     this.delayMs = options.delayMs ?? 0;
     this.pollCountBeforeSuccess = options.pollCountBeforeSuccess ?? 0;
     this.defaultFailCode = options.failCode;
-    this.catalog = buildMockCatalog();
+    this.wand = new WandImageGateway(options.wand);
+    this.tokenhubVideo = new TokenHubVideoGateway(options.wand);
+    this.tokenhubAudio = new TokenHubAudioGateway(options.wand);
+    this.catalog = buildMockCatalog(this.wand.configured);
   }
 
   async listMediaModels(_ctx: GatewayCallContext): Promise<Model[]> {
@@ -439,6 +470,10 @@ export class MockModelGateway implements PlatformModelGateway {
     ctx: GatewayCallContext,
     input: GatewaySubmitInput,
   ): Promise<{ remoteTaskId: string }> {
+    // Reference uploads are held in this process; WAND turns them into TokenHub data URLs.
+    if (isWandModelId(input.modelId)) return this.wand.submitTask(ctx, input, this.uploadedRefs);
+    if (isTokenhubVideoModelId(input.modelId)) return this.tokenhubVideo.submitTask(ctx, input, this.uploadedRefs);
+    if (isTokenhubAudioModelId(input.modelId)) return this.tokenhubAudio.submitTask(ctx, input);
     if (this.delayMs > 0) await delay(this.delayMs, undefined, { signal: ctx.signal });
 
     const failMatch = /\[mock:fail=([a-z0-9_-]+)\]/i.exec(input.prompt);
@@ -480,6 +515,9 @@ export class MockModelGateway implements PlatformModelGateway {
     ctx: GatewayCallContext,
     input: { modality: Modality; remoteTaskId: string },
   ): Promise<GatewayTaskPollResult> {
+    if (isTokenhubVideoTaskId(input.remoteTaskId)) return this.tokenhubVideo.pollTask(ctx, input);
+    if (isTokenhubAudioTaskId(input.remoteTaskId)) return this.tokenhubAudio.pollTask(ctx, input);
+    if (isWandTaskId(input.remoteTaskId)) return this.wand.pollTask(ctx, input);
     if (this.delayMs > 0) await delay(this.delayMs, undefined, { signal: ctx.signal });
     const task = this.tasks.get(input.remoteTaskId);
     if (!task) {
@@ -574,9 +612,10 @@ export class MockModelGateway implements PlatformModelGateway {
   }
 
   async downloadOutput(
-    _ctx: GatewayCallContext,
+    ctx: GatewayCallContext,
     output: GatewayTaskOutput,
   ): Promise<ReadableStream<Uint8Array>> {
+    if (output.downloadUrl) return this.wand.downloadOutput(ctx, output);
     if (!output.inlineBytes) {
       throw new GatewayError('provider_error', 'Mock output has no inlineBytes');
     }

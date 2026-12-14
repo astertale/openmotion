@@ -115,11 +115,57 @@ export async function publicProviderFetch(raw: Parameters<Fetcher>[0], init: Req
   });
 }
 export const MAX_MEDIA_BYTES = 256 * 1024 * 1024;
+type ResolvedAddress = { address: string; family: number };
+/** Proxy Fake-IP ranges are a resolution signal only; they never become dial targets. */
+function isFakeIpAddress(address: string) {
+  return address.startsWith('169.254.') || address.startsWith('198.18.') || address.startsWith('198.19.');
+}
+/** Resolve through a public resolver when the OS resolver only produced Fake-IP answers. */
+export async function publicDohAddresses(hostname: string, signal?: AbortSignal): Promise<ResolvedAddress[]> {
+  const url = new URL('https://dns.alidns.com/resolve');
+  url.searchParams.set('name', hostname); url.searchParams.set('type', 'A');
+  return new Promise<ResolvedAddress[]>((resolve, reject) => {
+    const req = https.get(url, { signal, headers: { Accept: 'application/dns-json' } }, res => {
+      const chunks: Buffer[] = []; let size = 0;
+      res.on('data', (chunk: Buffer) => { size += chunk.length; if (size > 65_536) res.destroy(new Error('Public DNS response is too large')); else chunks.push(chunk); });
+      res.on('error', reject);
+      res.on('end', () => {
+        try {
+          if (res.statusCode !== 200) throw new Error('Public DNS lookup failed');
+          const answer = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { Status?: number; Answer?: { type: number; data: string }[] };
+          if (answer.Status !== 0 || !Array.isArray(answer.Answer)) throw new Error('Public DNS lookup failed');
+          resolve(answer.Answer.filter(record => record.type === 1).map(record => ({ address: record.data, family: 4 })));
+        } catch (error) { reject(error); }
+      });
+    });
+    req.setTimeout(5_000, () => req.destroy(new Error('Public DNS lookup timed out'))); req.on('error', reject);
+  });
+}
+/**
+ * Resolve a provider media host. A local proxy may answer every lookup with a Fake-IP address, so
+ * an explicit opt-in retries over public DoH; the recovered answer still has to be public, and a
+ * mixed or private answer (including 169.254.169.254) stays a hard rejection.
+ */
+export async function resolveMediaAddresses(
+  hostname: string,
+  options: { allowFakeIpFallback?: boolean; signal?: AbortSignal } = {},
+  dependencies = { lookup: (name: string) => lookup(name, { all: true }), publicDns: publicDohAddresses },
+): Promise<ResolvedAddress[]> {
+  const nonPublic = () => new Error('Generated media points to a non-public address');
+  let addresses = await dependencies.lookup(hostname);
+  options.signal?.throwIfAborted();
+  if (addresses.length && addresses.every(item => !isPublicAddress(item.address))) {
+    if (!options.allowFakeIpFallback || !addresses.every(item => isFakeIpAddress(item.address))) throw nonPublic();
+    try { addresses = await dependencies.publicDns(hostname, options.signal); } catch { throw nonPublic(); }
+    options.signal?.throwIfAborted();
+  }
+  if (!addresses.length || addresses.some(item => !isPublicAddress(item.address))) throw nonPublic();
+  return addresses;
+}
 /** Streaming, credential-free transport for resumable media. Validate and pin every redirect's DNS. */
-export async function streamMedia(raw: string, init: RequestInit, redirects = 0): Promise<Response> {
+export async function streamMedia(raw: string, init: RequestInit, redirects = 0, allowFakeIpFallback = false): Promise<Response> {
   const url = new URL(raw); providerOrigin(url.origin);
-  const addresses = await lookup(url.hostname, { all: true });
-  if (!addresses.length || addresses.some(item => !isPublicAddress(item.address))) throw new Error('Generated media points to a non-public address');
+  const addresses = await resolveMediaAddresses(url.hostname, { allowFakeIpFallback, signal: init.signal ?? undefined });
   return new Promise<Response>((resolve, reject) => {
     const req = https.get(url, { headers: Object.fromEntries(new Headers(init.headers)), signal: init.signal ?? undefined,
       lookup: (_host, options, done) => {
@@ -130,7 +176,7 @@ export async function streamMedia(raw: string, init: RequestInit, redirects = 0)
       if (status >= 300 && status < 400 && res.headers.location) {
         res.resume();
         if (redirects >= 3) { reject(new Error('Too many media redirects')); return; }
-        streamMedia(new URL(res.headers.location, url).href, init, redirects + 1).then(resolve, reject); return;
+        streamMedia(new URL(res.headers.location, url).href, init, redirects + 1, allowFakeIpFallback).then(resolve, reject); return;
       }
       resolve(new Response([204, 205, 304].includes(status) ? null : Readable.toWeb(res) as ReadableStream<Uint8Array>, { status,
         headers: Object.fromEntries(Object.entries(res.headers).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) }));

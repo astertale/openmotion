@@ -269,30 +269,16 @@
   .content {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    min-height: 74px;
+    grid-template-rows: auto;
+    min-height: 56px;
     padding: var(--motion-space-10) var(--motion-space-40) var(--motion-space-10) var(--motion-space-14);
     gap: var(--motion-space-6) var(--motion-space-10);
     justify-content: stretch;
-    align-items: end;
-  }
-  .countdown {
-    display: inline-flex;
-    grid-column: 1 / -1;
-    grid-row: 1;
-    justify-self: start;
-    gap: var(--motion-space-5);
-  }
-  .timerSeg {
-    flex: 0 0 23px;
-    width: 23px;
-    height: 20px;
-    font-size: var(--motion-text-xs);
-    line-height: 20px;
+    align-items: center;
   }
   .offer {
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 1;
     font-size: var(--motion-text-md);
     line-height: 1.38;
     white-space: normal;
@@ -300,7 +286,7 @@
   }
   .cta {
     grid-column: 2;
-    grid-row: 2;
+    grid-row: 1;
     justify-self: end;
     margin-left: 0;
     padding: 2px 10px;

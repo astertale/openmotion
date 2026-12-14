@@ -8,7 +8,7 @@ import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import type { AssetDraft } from './AssetComposer';
-import { assetRequest } from './assetClient';
+import { assetRequest, uploadLibraryAsset } from './assetClient';
 import { supportsScene } from './creativeStudios';
 import type { StudioCreation } from './CreativeWorkspace';
 import { GenerationModelPickers, CreationModelPicker } from './GenerationModelPickers';
@@ -32,6 +32,15 @@ import { isSfxModel, type SoundLiveTabId } from './soundTabs';
 import type { VoicePreviewController } from './voicePreviews';
 import { useWorkspaceChrome } from './WorkspaceFrame';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
+import {
+  VOICE_CLONE_PREVIEW_MAX,
+  VOICE_SAMPLE_MAX_BYTES,
+  VOICE_SAMPLE_MAX_SECONDS,
+  VOICE_SAMPLE_MIN_SECONDS,
+  VOICE_SAMPLE_MIME_TYPES,
+  VOICE_SAMPLE_TEXT_MAX,
+  isTokenhubVoiceCloneModelId,
+} from '../../../shared/tokenhub-audio-models';
 
 export function resolveSoundModels(studio: StudioCreation, tabId: SoundLiveTabId) {
   const gateway = studio.catalog.catalog;
@@ -39,19 +48,28 @@ export function resolveSoundModels(studio: StudioCreation, tabId: SoundLiveTabId
   const scene = studio.destination.scene;
   const modelId = studio.destination.model;
   const allForScene = gateway?.models.filter(model => model.modality === 'audio' && supportsScene(model, scene)) ?? [];
+  const isClone = (model: Model) => isTokenhubVoiceCloneModelId(model.modelId);
 
-  // Keep dedicated SFX endpoints out of Music and never silently fall back SFX to Music generators.
-  const compatible = tabId === 'sfx'
-    ? allForScene.filter(model => isSfxModel(model) || model.id === modelId)
-    : tabId === 'music'
-      ? allForScene.filter(model => !isSfxModel(model) || model.id === modelId)
-      : allForScene;
+  // Voice cloning has its own endpoint kind, so its tab lists only the clone model and the other
+  // tabs never offer it. Dedicated SFX endpoints stay out of Music without a silent fallback.
+  const compatible = tabId === 'voice-clone'
+    ? allForScene.filter(isClone)
+    : tabId === 'sfx'
+      ? allForScene.filter(model => !isClone(model) && (isSfxModel(model) || model.id === modelId))
+      : tabId === 'music'
+        ? allForScene.filter(model => !isClone(model) && (!isSfxModel(model) || model.id === modelId))
+        : allForScene.filter(model => !isClone(model));
 
   const accountPrompt = generationAccountPrompt(providers);
   const available = compatible.filter(model => isModelRunnableOnProvider(model, providers));
-  const preferred = modelId
-    ? compatible.find(model => model.id === modelId)
-    : available.find(model => model.id === gateway?.status.routes.audio) ?? available[0] ?? compatible[0];
+  const defaultPick = available.find(model => model.id === gateway?.status.routes.audio) ?? available[0] ?? compatible[0];
+  const pinnedModel = modelId ? compatible.find(model => model.id === modelId) : undefined;
+  // A pin from the other audio tab kind (voice cloning vs speech) is ignored, so switching tabs
+  // selects that tab's own model instead of showing an unavailable-model warning.
+  const pinnedKindMatches = modelId
+    ? tabId === 'voice-clone' ? isTokenhubVoiceCloneModelId(modelId) : !isTokenhubVoiceCloneModelId(modelId)
+    : false;
+  const preferred = pinnedModel ?? (pinnedKindMatches ? undefined : defaultPick);
   const selected = available.find(model => model.id === preferred?.id);
   const selectedProvider = selected ? providers.find(provider => provider.id === selected.provider) : undefined;
   const preferredProvider = preferred ? providers.find(provider => provider.id === preferred.provider) : undefined;
@@ -62,18 +80,21 @@ const INPUT_LABEL: Record<SoundLiveTabId, string> = {
   music: 'Prompt',
   sfx: 'Sound cue',
   speech: 'Script',
+  'voice-clone': 'Preview line',
 };
 
 const INPUT_PLACEHOLDER: Record<SoundLiveTabId, string> = {
   music: 'Mood, instruments, tempo, or scene…',
   sfx: 'Whoosh, UI click, impact, or ambience…',
   speech: 'Write or paste narration…',
+  'voice-clone': 'Type what the cloned voice should say…',
 };
 
 const SUBMIT_LABEL: Record<SoundLiveTabId, string> = {
   music: 'Generate music',
   sfx: 'Generate sound effect',
   speech: 'Generate speech',
+  'voice-clone': 'Create voice',
 };
 
 export function SoundComposer({
@@ -106,6 +127,7 @@ export function SoundComposer({
   const { openModelSettings, openProviderSettings, openAccountSettings, openSubscriptionSettings } = useWorkspaceChrome();
   const modelId = studio.destination.model;
   const promptId = useId();
+  const transcriptId = useId();
   const { failed, retry } = studio.catalog;
   const { gateway, compatible, available, preferred, selected, selectedProvider, preferredProvider, accountPrompt } = resolveSoundModels(studio, tabId);
   const [busy, setBusy] = useState(false);
@@ -161,26 +183,83 @@ export function SoundComposer({
     : typeof previewModel?.defaults?.speed === 'number'
       ? previewModel.defaults.speed
       : 1;
-  const estimatedSeconds = tabId === 'speech' ? estimateSpeechSeconds(draft.prompt, currentSpeed) : 0;
+  const cloneTab = tabId === 'voice-clone';
+  const sampleInputRef = useRef<HTMLInputElement>(null);
+  const [sampleBusy, setSampleBusy] = useState(false);
+  const [sampleError, setSampleError] = useState<string | undefined>(undefined);
+  const sample = cloneTab ? draft.references[0] : undefined;
+  const transcript = cloneTab && typeof draft.parameters?.text_validation === 'string' ? draft.parameters.text_validation : '';
+  const setTranscript = (value: string) => setDraft(current => ({
+    ...current,
+    parameters: { ...(current.parameters ?? {}), text_validation: value },
+  }));
+  const promptLimit = cloneTab ? VOICE_CLONE_PREVIEW_MAX : 20000;
+  const estimatedSeconds = tabId === 'speech' || cloneTab ? estimateSpeechSeconds(draft.prompt, currentSpeed) : 0;
   const canSubmit = (studio.guestPreview || cloudGuestSubmit || cloudFreeUpgradeSubmit)
     ? !busy
-    : Boolean(selected && draft.prompt.trim() && !busy && !hostedPlanUpgrade);
+    : Boolean(selected && draft.prompt.trim() && !busy && !hostedPlanUpgrade && (!cloneTab || sample));
   const cjkLocale = locale === 'zh-CN' || locale === 'ja';
   const tags = tabId === 'sfx' ? SOUND_SFX_TAGS : SOUND_MUSIC_TAGS;
+
+  const chooseSample = async (file: File) => {
+    setSampleError(undefined);
+    if (!(VOICE_SAMPLE_MIME_TYPES as readonly string[]).includes((file.type || '').toLowerCase())) {
+      setSampleError(t('The voice sample must be an MP3, M4A or WAV file.'));
+      return;
+    }
+    if (file.size > VOICE_SAMPLE_MAX_BYTES) {
+      setSampleError(t('The voice sample must be 20 MB or smaller.'));
+      return;
+    }
+    setSampleBusy(true);
+    try {
+      const asset = await uploadLibraryAsset(file);
+      const uploaded = asset.versions.find(item => item.id === asset.currentVersionId);
+      const seconds = uploaded?.duration;
+      if (typeof seconds === 'number' && seconds > 0 && (seconds < VOICE_SAMPLE_MIN_SECONDS || seconds > VOICE_SAMPLE_MAX_SECONDS)) {
+        if (mounted.current) {
+          setSampleError(t('Choose a sample between {min} and {max} seconds; this one is {seconds}s.', {
+            min: VOICE_SAMPLE_MIN_SECONDS,
+            max: VOICE_SAMPLE_MAX_SECONDS,
+            seconds: Math.round(seconds),
+          }));
+        }
+        return;
+      }
+      if (mounted.current) {
+        setDraft(current => ({
+          ...current,
+          references: [{ reference: { assetId: asset.id, versionId: asset.currentVersionId }, name: asset.name }],
+        }));
+      }
+    } catch (error) {
+      if (mounted.current) setSampleError((error as Error).message || t('Could not upload the voice sample.'));
+    } finally {
+      if (mounted.current) setSampleBusy(false);
+    }
+  };
+
+  const clearSample = () => {
+    setSampleError(undefined);
+    setDraft(current => ({ ...current, references: [] }));
+  };
 
   const submit = async () => {
     if (studio.guestPreview) return openEntitlementModal({ mode: 'guest', hookId: 'studio_generate' });
     if (!selected || !draft.prompt.trim() || busy) return;
+    if (cloneTab && !sample) return;
     setBusy(true);
     const studioContext = { studio: studio.destination.studio.id, scene: tabId, model: selected.id };
     try {
-      const parsed = sanitizeSpeechVoiceParameters(selected, requestParameters(parameters, selected, false), customVoiceIdEnabled) ?? {};
-      const effectiveVoice = selected.mode === 'text-to-speech'
+      const parsed = cloneTab ? {} : sanitizeSpeechVoiceParameters(selected, requestParameters(parameters, selected, false), customVoiceIdEnabled) ?? {};
+      const effectiveVoice = !cloneTab && selected.mode === 'text-to-speech'
         ? resolveSpeechVoice(selected, parsed.voice, customVoiceIdEnabled)
         : undefined;
-      const submitParams = effectiveVoice
-        ? { ...parsed, voice: effectiveVoice }
-        : parsed;
+      const submitParams = cloneTab
+        ? { ...(transcript.trim() ? { text_validation: transcript.trim() } : {}) }
+        : effectiveVoice
+          ? { ...parsed, voice: effectiveVoice }
+          : parsed;
       const result = await assetRequest<{ job: GenerationJob }>({
         action: 'generate',
         requestId: crypto.randomUUID(),
@@ -189,7 +268,7 @@ export function SoundComposer({
         model: selected.id,
         mode: selected.mode,
         parameters: submitParams,
-        references: [],
+        references: cloneTab ? draft.references.map(item => item.reference) : [],
       });
       if (mounted.current) {
         setDraft(current => current === draft ? { ...current, model: selected.id, parameters: submitParams } : current);
@@ -249,19 +328,92 @@ export function SoundComposer({
       aria-label={t('Audio generator')}
     >
       <div className="om-sound-composer-scroll">
+        {cloneTab && (
+          <section className="om-sound-block om-sound-sample-block">
+            <div className="om-creation-row">
+              <span className="om-eyebrow">{t('Voice sample')}</span>
+              <span className="om-eyebrow om-sound-char-count">
+                {t('{min}–{max}s · MP3, M4A or WAV', { min: VOICE_SAMPLE_MIN_SECONDS, max: VOICE_SAMPLE_MAX_SECONDS })}
+              </span>
+            </div>
+            <input
+              ref={sampleInputRef}
+              type="file"
+              accept=".mp3,.m4a,.wav,audio/mpeg,audio/mp4,audio/wav"
+              hidden
+              onChange={event => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) void chooseSample(file);
+              }}
+            />
+            <div className="om-sound-sample-row">
+              <Button
+                type="button"
+                variant="ghost"
+                className="om-button h-auto"
+                disabled={busy || sampleBusy}
+                onClick={() => sampleInputRef.current?.click()}
+              >
+                <RemixIcon
+                  name={sampleBusy ? 'loader-4-line' : 'upload-2-line'}
+                  size={15}
+                  className={sampleBusy ? 'om-busy-icon' : undefined}
+                />
+                <span>{t(sampleBusy ? 'Uploading…' : sample ? 'Replace sample' : 'Upload sample')}</span>
+              </Button>
+              {sample && (
+                <span className="om-sound-sample-name om-muted" title={sample.name}>{sample.name}</span>
+              )}
+              {sample && !sampleBusy && (
+                <IconButton
+                  type="button"
+                  variant="plain"
+                  className="om-nav-item om-sound-reset-icon"
+                  aria-label={t('Remove sample')}
+                  onClick={clearSample}
+                  icon={<RemixIcon name="close-line" size={14} />}
+                />
+              )}
+            </div>
+            <div className="om-sound-param-field">
+              <div className="om-sound-param-head">
+                <label className="om-sound-field-label" htmlFor={transcriptId}>
+                  {t('Words in the sample')}
+                  <span className="om-eyebrow">({t('Optional')})</span>
+                </label>
+              </div>
+              <label className="om-field">
+                <input
+                  id={transcriptId}
+                  aria-label={t('Words in the sample')}
+                  maxLength={VOICE_SAMPLE_TEXT_MAX}
+                  placeholder={t('Type exactly what is spoken in the sample…')}
+                  value={transcript}
+                  disabled={busy}
+                  onChange={event => setTranscript(event.target.value)}
+                />
+              </label>
+            </div>
+            {sampleError && <p className="om-sound-sample-error" role="alert">{sampleError}</p>}
+          </section>
+        )}
+
         <section className="om-sound-block om-sound-prompt-block">
           <div className="om-sound-prompt-header">
             <label className="om-sound-field-label" htmlFor={promptId}>
               {t(INPUT_LABEL[tabId])}
             </label>
             <div className="om-sound-prompt-meta">
-              {tabId === 'speech' && estimatedSeconds > 0 && (
+              {(tabId === 'speech' || cloneTab) && estimatedSeconds > 0 && (
                 <span className="om-badge om-sound-estimate" title={t('Estimated speaking duration')}>
                   ~{estimatedSeconds}s
                 </span>
               )}
-              {draft.prompt.length >= 1000 && (
-                <span className="om-eyebrow om-sound-char-count">{draft.prompt.length.toLocaleString()} / 20k</span>
+              {(cloneTab || draft.prompt.length >= 1000) && (
+                <span className="om-eyebrow om-sound-char-count">
+                  {draft.prompt.length.toLocaleString()} / {cloneTab ? VOICE_CLONE_PREVIEW_MAX.toLocaleString() : '20k'}
+                </span>
               )}
               {draft.prompt.length > 0 && (
                 <Button
@@ -284,7 +436,7 @@ export function SoundComposer({
             ref={promptRef}
             id={promptId}
             className="om-sound-textarea"
-            maxLength={20000}
+            maxLength={promptLimit}
             aria-label={t('Asset prompt')}
             placeholder={t(INPUT_PLACEHOLDER[tabId])}
             value={draft.prompt}
@@ -310,7 +462,7 @@ export function SoundComposer({
           />
 
           <div className="om-sound-prompt-tools">
-            {tabId === 'speech' ? (
+            {tabId === 'speech' || cloneTab ? (
               <div className="om-sound-tag-rail" role="group" aria-label={t('Script starters')}>
                 {SOUND_SPEECH_SCRIPTS.map(item => {
                   const localizedScript = t(item.script);

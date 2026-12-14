@@ -4,6 +4,7 @@ import type { WorkspaceDefaultModels } from '../db/schema/auth.ts';
 import type { AppConfig } from '../infra/config.ts';
 import { MockModelGateway, type MockModelGatewayOptions } from './mock-model-adapter.ts';
 import { OpenDesignModelGateway, type OpenDesignGatewayOptions } from './opendesign-adapter.ts';
+import type { WandGatewayOptions } from './wand-adapter.ts';
 
 export interface GatewayCallContext {
   readonly workspaceId: string;
@@ -55,6 +56,8 @@ export interface GatewaySubmitInput {
   readonly prompt: string;
   readonly parameters: Record<string, unknown>;
   readonly inputs: readonly GatewayUploadedInput[];
+  /** Pinned workspace media for tools that read the source bytes directly (voice cloning). */
+  readonly source?: { readonly bytes: Buffer; readonly mimeType: string };
   readonly model?: Model;
 }
 
@@ -244,23 +247,32 @@ export function buildGatewayPollError(input: {
 export interface CreateGatewayOptions {
   opendesign?: Partial<OpenDesignGatewayOptions>;
   mock?: MockModelGatewayOptions;
+  wand?: WandGatewayOptions;
 }
 
 export function createPlatformModelGateway(
   config: Pick<
     AppConfig,
     | 'MODEL_GATEWAY_MODE'
+    | 'TOKENHUB_API_KEY'
     | 'OPENDESIGN_API_URL'
     | 'OPENDESIGN_LINK_URL'
     | 'OPENDESIGN_S2S_API_KEY'
     | 'OPENDESIGN_ASR_URL'
     | 'OPENDESIGN_BILLING_SYNC_ENABLED'
+    | 'ALLOW_DOH_FAKEIP_FALLBACK'
   > &
-    Partial<Pick<AppConfig, 'OPENDESIGN_INTERNAL_API_TOKEN'>>,
+    Partial<Pick<AppConfig, 'OPENDESIGN_INTERNAL_API_TOKEN' | 'TOKENHUB_API_URL'>>,
   options: CreateGatewayOptions = {},
 ): PlatformModelGateway {
+  const wand: WandGatewayOptions = {
+    apiUrl: config.TOKENHUB_API_URL ?? undefined,
+    apiKey: config.TOKENHUB_API_KEY,
+    allowFakeIpFallback: config.ALLOW_DOH_FAKEIP_FALLBACK,
+    ...options.wand,
+  };
   if (config.MODEL_GATEWAY_MODE === 'mock') {
-    return new MockModelGateway(options.mock);
+    return new MockModelGateway({ ...options.mock, wand });
   }
   const internalToken = config.OPENDESIGN_INTERNAL_API_TOKEN ?? config.OPENDESIGN_S2S_API_KEY;
   if (!internalToken) {
@@ -277,6 +289,7 @@ export function createPlatformModelGateway(
     s2sApiKey: internalToken,
     asrUrl: config.OPENDESIGN_ASR_URL,
     billingSyncEnabled: config.OPENDESIGN_BILLING_SYNC_ENABLED,
+    wand,
     ...options.opendesign,
   });
 }

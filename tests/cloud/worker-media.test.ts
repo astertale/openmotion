@@ -68,6 +68,7 @@ import {
   processMediaGenerateJob,
   type PlatformModelGateway,
 } from '../../src/workers/media-generate.ts';
+import { WAND_VOICE_CLONE_MODEL_ID } from '../../shared/tokenhub-audio-models.ts';
 import {
   AsyncSemaphore,
   type MediaIngestDeps,
@@ -1003,6 +1004,111 @@ describe('worker-media: media-generate (remote_id persisted BEFORE polling + res
         { jobId: JID_B, workspaceId: WID_A, remoteId: 'remote_task_42' },
       );
       assert.equal(submitCount, 1, 'resume_generation must NEVER re-submit paid upstream task');
+    } finally {
+      await rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('passes voice-sample bytes as source for cloning instead of uploading a reference', async () => {
+    const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'om-test-gen-clone-'));
+    try {
+      const storage = new InMemoryStorage();
+      const sampleBytes = Buffer.from('ID3-fake-sample-bytes');
+      const sampleSha = createHash('sha256').update(sampleBytes).digest('hex');
+      await storage.putObject(workspaceBlobKey(WID_A, sampleSha), sampleBytes, 'audio/mpeg');
+
+      const audioBytes = Buffer.from('ID3-demo-audio');
+      let uploads = 0;
+      let capturedClaimToken = '';
+      let submitted: Record<string, unknown> | null = null;
+      const gateway: PlatformModelGateway = {
+        providerId: 'opendesign',
+        async listMediaModels() { return []; },
+        async uploadReference() {
+          uploads += 1;
+          return { remoteAssetId: 'ref_1' };
+        },
+        async submitTask(_ctx, input) {
+          submitted = input as unknown as Record<string, unknown>;
+          return { remoteTaskId: 'wand-clone:job-1' };
+        },
+        async pollTask() {
+          return {
+            remoteTaskId: 'wand-clone:job-1',
+            status: 'succeeded',
+            outputs: [{ inlineBytes: audioBytes, mimeType: 'audio/mpeg', sizeBytes: audioBytes.byteLength }],
+            metadata: { audioFormat: 'mp3', voiceId: 'MiniMax001-clone-1234', ttsModel: 'minimax-speech-2.8-hd' },
+          };
+        },
+        async downloadOutput() {
+          throw new Error('inlineBytes path used');
+        },
+      };
+
+      const db = createFakeDb({
+        selectQueue: [[{ state: 'running', get claimToken() { return capturedClaimToken; } }]],
+        onUpdate(table, values) {
+          const v = values as Record<string, unknown>;
+          if (table === jobs && typeof v.claimToken === 'string') {
+            capturedClaimToken = v.claimToken;
+            return [{
+              id: JID_A,
+              workspaceId: WID_A,
+              projectId: null,
+              state: 'running',
+              claimToken: v.claimToken,
+              remoteId: null,
+              inputPayload: {
+                modality: 'audio',
+                mode: 'text-to-speech',
+                modelId: WAND_VOICE_CLONE_MODEL_ID,
+                prompt: 'This is my cloned voice.',
+                parameters: { text_validation: 'hello from the sample' },
+                assetName: 'Cloned voice demo',
+                references: [{
+                  assetId: randomUUID(),
+                  versionId: randomUUID(),
+                  sha256: sampleSha,
+                  mimeType: 'audio/mpeg',
+                  role: 'reference',
+                }],
+              },
+            }];
+          }
+          return [{ id: JID_A }];
+        },
+      });
+
+      const res = await processMediaGenerateJob(
+        {
+          db,
+          storage,
+          eventBus: { publish: async () => 1, subscribe: async () => async () => {} },
+          logger: SILENT_LOGGER,
+          workerId: 'media-gen-1',
+          gateway,
+          pollIntervalMs: 1,
+          tmpBaseDir: tmpRoot,
+          probeMedia: async () => ({
+            modality: 'audio',
+            mimeType: 'audio/mpeg',
+            extension: 'mp3',
+            sizeBytes: audioBytes.byteLength,
+          }),
+          generateThumbnailBuffer: async () => null,
+          applyBlobDeltas: async () => {},
+        },
+        'generate_media',
+        { jobId: JID_A, workspaceId: WID_A },
+      );
+
+      assert.equal(res.state, 'completed');
+      assert.equal(uploads, 0, 'the sample must not go through gateway.uploadReference');
+      const source = (submitted as unknown as { source?: { bytes: Buffer; mimeType: string } }).source;
+      assert.ok(source, 'submitTask receives the source bytes');
+      assert.equal(source!.mimeType, 'audio/mpeg');
+      assert.deepEqual(source!.bytes, sampleBytes);
+      assert.deepEqual((submitted as unknown as { inputs: unknown[] }).inputs, []);
     } finally {
       await rm(tmpRoot, { recursive: true, force: true });
     }

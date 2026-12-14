@@ -399,52 +399,6 @@
 .om-nav-more-studios { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(208px, 100%), 1fr)); gap: var(--motion-space-4); }
 .om-nav-more-studios .om-nav-item { width: 100%; text-align: start; white-space: nowrap; }
 [data-theme="paper"] .om-nav-more-studios .om-nav-item { color: var(--motion-strong); }
-[data-motion-studio] .om-nav-item.om-nav-external-link {
-  gap: var(--motion-space-6);
-  border: 1px solid transparent;
-  text-decoration: none;
-}
-.om-nav-external-mark,
-.om-nav-external-arrow {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
-}
-.om-nav-external-arrow {
-  opacity: 0.56;
-}
-[data-motion-studio] .om-nav-item.om-nav-external-link:is(:hover, :focus-visible) .om-nav-external-arrow {
-  opacity: 1;
-}
-[data-motion-studio] .om-nav-item.om-nav-external-link[data-external-product="nano3"]:is(:hover, :focus-visible) {
-  background: var(--motion-nav-banana-hover-bg);
-  border-color: var(--motion-nav-banana-hover-border);
-  color: var(--motion-nav-banana-hover-ink);
-}
-[data-motion-studio] .om-nav-item.om-nav-external-link[data-external-product="happywan"]:is(:hover, :focus-visible) {
-  background: var(--motion-nav-happywan-hover-bg);
-  border-color: var(--motion-nav-happywan-hover-border);
-  color: var(--motion-nav-happywan-hover-ink);
-}
-@media (prefers-reduced-motion: no-preference) {
-  [data-motion-studio] .om-nav-item.om-nav-external-link:is(:hover, :focus-visible) .om-nav-external-arrow {
-    transform: translate(1px, -1px);
-  }
-  [data-motion-studio] .om-nav-item.om-nav-external-link[data-external-product="nano3"]:is(:hover, :focus-visible) .om-nav-external-mark {
-    transform: rotate(-8deg) scale(1.06);
-  }
-  [data-motion-studio] .om-nav-item.om-nav-external-link[data-external-product="happywan"]:is(:hover, :focus-visible) .om-nav-external-mark {
-    transform: scale(1.06);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .om-nav-external-mark,
-  .om-nav-external-arrow {
-    transition: none;
-  }
-}
 .om-creative-split { display: flex; align-items: center; }
 [data-motion-studio] .om-creative-split > .om-nav-row-link { padding-inline-end: 0; }
 [data-motion-studio] .om-creative-split > .om-nav-row-action {

@@ -822,6 +822,17 @@ export function SoundStudioWorkspace({
     }
   };
 
+  const copyVoiceId = (voiceId: string) => {
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(voiceId).then(
+        () => onNotify(t('Voice ID copied')),
+        () => onNotify(voiceId),
+      );
+    } else {
+      onNotify(voiceId);
+    }
+  };
+
   const hydrateComposer = (
     prompt: string,
     modelId: string | undefined,
@@ -972,6 +983,9 @@ export function SoundStudioWorkspace({
     const voiceName = trackKind === 'speech'
       ? resolveSavedVoiceName(version.parameters?.voice, version.model, models, true)
       : undefined;
+    const clonedVoiceId = typeof version.result?.voiceId === 'string' && version.result.voiceId
+      ? version.result.voiceId
+      : undefined;
     const isInstrumental = version.parameters?.instrumental === true;
     const isLoop = version.parameters?.loop === true;
     const normalizedPrompt = version.prompt?.replace(/\s+/g, ' ').trim();
@@ -1033,6 +1047,11 @@ export function SoundStudioWorkspace({
           <span className="om-sound-row-meta-line">
             {voiceName && (
               <span className="om-sound-voice-chip">{voiceName}</span>
+            )}
+            {clonedVoiceId && (
+              <Tooltip label={t('voice_id: {id}', { id: clonedVoiceId })}>
+                <span className="om-sound-voice-chip" data-clone="true">{clonedVoiceId}</span>
+              </Tooltip>
             )}
             {detailParts && (
               <span className="om-sound-row-source">{detailParts}</span>
@@ -1115,6 +1134,15 @@ export function SoundStudioWorkspace({
             >
               {t('Copy asset reference')}
             </MenuItem>
+            {clonedVoiceId && (
+              <MenuItem
+                className="om-sound-row-menu-item"
+                icon={<RemixIcon name="mic-line" size={14} />}
+                onClick={() => copyVoiceId(clonedVoiceId)}
+              >
+                {t('Copy voice ID')}
+              </MenuItem>
+            )}
             <MenuSeparator />
             <MenuItem
               className="om-sound-row-menu-item"

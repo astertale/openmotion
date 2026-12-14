@@ -99,6 +99,7 @@ All runtime variables are validated strictly by [`src/infra/config.ts`](../src/i
 | `MCP_MAX_BODY_BYTES` | `10485760` | 10 MiB JSON-RPC body cap for large project edits on `/mcp`. |
 | `MODEL_GATEWAY_MODE` | `mock` | `mock` returns deterministic media fixtures locally; set `opendesign` + `OPENDESIGN_S2S_API_KEY` for live media generation. |
 | `S3_ENDPOINT` / `S3_PUBLIC_ENDPOINT` | `http://s3:9000` / `http://127.0.0.1:9000` | Dual S3 clients: internal container I/O vs browser-reachable presigned URLs. |
+| `S3_BROWSER_PROXY` | `false` | Opt-in: browsers receive same-origin `/motion-api/storage/*` URLs instead of direct S3 presigned URLs, so only the API port must be reachable (port-forwards, locked-down egress). The API relays bytes to `S3_ENDPOINT` with the signed `Host`; requires `S3_FORCE_PATH_STYLE=true`. MCP agents still receive raw S3 URLs. |
 | `S3_PRESIGN_CACHE_WINDOW_SEC` | `3600` | UTC time-window alignment (seconds) for cacheable `immutable` Presigned GET URLs on content-addressed blobs/proxies/thumbnails. |
 | `BLOB_GC_GRACE_SECONDS` | `604800` | 7-day grace period (seconds) before Mark-and-Sweep CAS GC physically deletes verified-unreferenced blobs. |
 | `HISTORY_COALESCE_WINDOW_MS` | `4000` | Edit-window duration (ms) for coalescing rapid interactive Studio edits into the head unpinned version (`0` disables coalescing). |

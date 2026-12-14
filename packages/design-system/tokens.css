@@ -320,20 +320,6 @@
   --motion-badge-soon-bg: #efefef;
   --motion-badge-soon-fg: #575757;
   --motion-badge-soon-border: #d6d6d6;
-  --motion-nav-banana-mark-bg: #ffc740;
-  --motion-nav-banana-mark-ink: #121212;
-  --motion-nav-banana-mark-border: #d99f00;
-  --motion-nav-banana-hover-bg: #fff4d6;
-  --motion-nav-banana-hover-border: #eab734;
-  --motion-nav-banana-hover-ink: #523500;
-  --motion-nav-happywan-mark-bg: #111218;
-  --motion-nav-happywan-mark-ink: #ffffff;
-  --motion-nav-happywan-mark-border: #6842c2;
-  --motion-nav-happywan-mark-accent: #c573ff;
-  --motion-nav-happywan-mark-warm: #ff8d00;
-  --motion-nav-happywan-hover-bg: #f3ecff;
-  --motion-nav-happywan-hover-border: #c59bff;
-  --motion-nav-happywan-hover-ink: #44207c;
 }
 :where([data-motion-ui][data-theme="dark"], [data-motion-ui][data-motion-studio]:not([data-theme="paper"])) {
   color-scheme: dark;
@@ -475,20 +461,6 @@
   --motion-badge-soon-bg: #2b2d30;
   --motion-badge-soon-fg: #b3b8b2;
   --motion-badge-soon-border: #45484c;
-  --motion-nav-banana-mark-bg: #ffc740;
-  --motion-nav-banana-mark-ink: #121212;
-  --motion-nav-banana-mark-border: #ffd96a;
-  --motion-nav-banana-hover-bg: #332914;
-  --motion-nav-banana-hover-border: #755a1c;
-  --motion-nav-banana-hover-ink: #ffd86b;
-  --motion-nav-happywan-mark-bg: #0b0c10;
-  --motion-nav-happywan-mark-ink: #ffffff;
-  --motion-nav-happywan-mark-border: #6d52a8;
-  --motion-nav-happywan-mark-accent: #c573ff;
-  --motion-nav-happywan-mark-warm: #ff8d00;
-  --motion-nav-happywan-hover-bg: #261f36;
-  --motion-nav-happywan-hover-border: #6d52a8;
-  --motion-nav-happywan-hover-ink: #e7d8ff;
 }
 @media (prefers-color-scheme: dark) {
   :where([data-motion-ui]:not([data-theme]):not([data-motion-studio])) {
@@ -631,19 +603,5 @@
     --motion-badge-soon-bg: #2b2d30;
     --motion-badge-soon-fg: #b3b8b2;
     --motion-badge-soon-border: #45484c;
-    --motion-nav-banana-mark-bg: #ffc740;
-    --motion-nav-banana-mark-ink: #121212;
-    --motion-nav-banana-mark-border: #ffd96a;
-    --motion-nav-banana-hover-bg: #332914;
-    --motion-nav-banana-hover-border: #755a1c;
-    --motion-nav-banana-hover-ink: #ffd86b;
-    --motion-nav-happywan-mark-bg: #0b0c10;
-    --motion-nav-happywan-mark-ink: #ffffff;
-    --motion-nav-happywan-mark-border: #6d52a8;
-    --motion-nav-happywan-mark-accent: #c573ff;
-    --motion-nav-happywan-mark-warm: #ff8d00;
-    --motion-nav-happywan-hover-bg: #261f36;
-    --motion-nav-happywan-hover-border: #6d52a8;
-    --motion-nav-happywan-hover-ink: #e7d8ff;
   }
 }

@@ -13,6 +13,7 @@ import {
   authSessions,
   oauthAuthorizationCodes,
   oauthClients,
+  localCredentials,
   oauthTokens,
   personalAccessTokens,
   users,
@@ -143,6 +144,16 @@ export interface MembershipResolution {
   role: WorkspaceRole;
 }
 
+export interface LocalCredentialRecord {
+  userId: string;
+  email: string;
+  passwordHash: string;
+}
+
+export interface LocalAccountResolution extends MembershipResolution {
+  credential: LocalCredentialRecord;
+}
+
 export interface AuthSessionRecord {
   id: string;
   userId: string;
@@ -237,6 +248,12 @@ export interface AuthStore {
   // Users & workspaces
   findUserById(userId: string): Promise<UserRecord | null>;
   findUserByOidcSub(oidcSub: string): Promise<UserRecord | null>;
+  findLocalAccountByEmail(email: string): Promise<LocalAccountResolution | null>;
+  createLocalAccount(input: {
+    email: string;
+    displayName: string;
+    passwordHash: string;
+  }): Promise<MembershipResolution>;
   upsertOidcUserAndWorkspace(input: {
     oidcSub: string;
     email?: string | null;
@@ -425,6 +442,7 @@ export class InMemoryAuthStore implements AuthStore {
   readonly oauthCodes = new Map<string, OAuthAuthCodeRecord>();
   readonly oauthTokens = new Map<string, OAuthTokenRecord>();
   readonly projectGrants = new Map<string, ProjectGrantRecord>();
+  readonly localCredentials = new Map<string, LocalCredentialRecord>();
 
   setRole(workspaceId: string, userId: string, role: WorkspaceRole): void {
     this.memberships.set(`${workspaceId}:${userId}`, role);
@@ -474,6 +492,57 @@ export class InMemoryAuthStore implements AuthStore {
       if (user.oidcSub === oidcSub) return user;
     }
     return null;
+  }
+
+  async findLocalAccountByEmail(email: string): Promise<LocalAccountResolution | null> {
+    const credential = this.localCredentials.get(email);
+    if (!credential) return null;
+    const user = this.users.get(credential.userId);
+    if (!user) return null;
+    for (const [key, role] of this.memberships.entries()) {
+      const [wsId, uId] = key.split(':');
+      if (uId !== user.id) continue;
+      const workspace = this.workspaces.get(wsId);
+      if (workspace) return { user, workspace, role, credential };
+    }
+    return null;
+  }
+
+  async createLocalAccount(input: {
+    email: string;
+    displayName: string;
+    passwordHash: string;
+  }): Promise<MembershipResolution> {
+    if (this.localCredentials.has(input.email)) {
+      throw new CloudError('INVALID_ARGUMENT', '该邮箱已注册，请直接登录。', { status: 409 });
+    }
+    const userId = randomUUID();
+    const workspaceId = randomUUID();
+    const user: UserRecord = {
+      id: userId,
+      oidcSub: `local:${input.email}`,
+      email: input.email,
+      displayName: input.displayName,
+      avatarUrl: null,
+      planTier: null,
+    };
+    const workspace: WorkspaceRecord = {
+      id: workspaceId,
+      slug: slugFromIdentifier(input.displayName || input.email),
+      externalWorkspaceId: null,
+      name: `${input.displayName}'s Workspace`.slice(0, 120),
+      ownerUserId: userId,
+      defaultModels: {},
+    };
+    this.users.set(userId, user);
+    this.workspaces.set(workspaceId, workspace);
+    this.memberships.set(`${workspaceId}:${userId}`, 'owner');
+    this.localCredentials.set(input.email, {
+      userId,
+      email: input.email,
+      passwordHash: input.passwordHash,
+    });
+    return { user, workspace, role: 'owner' };
   }
 
   async upsertOidcUserAndWorkspace(input: {
@@ -1091,6 +1160,93 @@ export function createPgAuthStore(db: Database): AuthStore {
     async findUserByOidcSub(oidcSub) {
       const [row] = await db.select().from(users).where(eq(users.oidcSub, oidcSub)).limit(1);
       return row ?? null;
+    },
+
+    async findLocalAccountByEmail(email) {
+      const rows = await db
+        .select({
+          user: users,
+          workspace: workspaces,
+          role: workspaceMembers.role,
+          credential: localCredentials,
+        })
+        .from(localCredentials)
+        .innerJoin(users, eq(localCredentials.userId, users.id))
+        .innerJoin(workspaceMembers, eq(workspaceMembers.userId, users.id))
+        .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
+        .where(eq(localCredentials.email, email))
+        .limit(10);
+      const preferred = rows.find((row) => row.role === 'owner') ?? rows[0];
+      if (!preferred) return null;
+      return {
+        user: preferred.user,
+        workspace: preferred.workspace,
+        role: preferred.role,
+        credential: {
+          userId: preferred.credential.userId,
+          email: preferred.credential.email,
+          passwordHash: preferred.credential.passwordHash,
+        },
+      };
+    },
+
+    async createLocalAccount(input) {
+      try {
+        return await db.transaction(async (tx) => {
+          const [existing] = await tx
+            .select({ userId: localCredentials.userId })
+            .from(localCredentials)
+            .where(eq(localCredentials.email, input.email))
+            .limit(1);
+          if (existing) {
+            throw new CloudError('INVALID_ARGUMENT', '该邮箱已注册，请直接登录。', { status: 409 });
+          }
+          const [user] = await tx
+            .insert(users)
+            .values(
+              asInsert(users, {
+                oidcSub: `local:${input.email}`,
+                email: input.email,
+                displayName: input.displayName,
+                avatarUrl: null,
+              }),
+            )
+            .returning();
+          const [workspace] = await tx
+            .insert(workspaces)
+            .values(
+              asInsert(workspaces, {
+                slug: slugFromIdentifier(input.displayName || input.email),
+                externalWorkspaceId: null,
+                name: `${input.displayName}'s Workspace`.slice(0, 120),
+                ownerUserId: user.id,
+                defaultModels: {},
+              }),
+            )
+            .returning();
+          await tx.insert(workspaceMembers).values(
+            asInsert(workspaceMembers, {
+              workspaceId: workspace.id,
+              userId: user.id,
+              role: 'owner',
+            }),
+          );
+          await tx.insert(localCredentials).values({
+            userId: user.id,
+            email: input.email,
+            passwordHash: input.passwordHash,
+          });
+          return { user, workspace, role: 'owner' as WorkspaceRole };
+        });
+      } catch (error) {
+        const code = typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+        if (code === '23505') {
+          throw new CloudError('INVALID_ARGUMENT', '该邮箱已注册，请直接登录。', { status: 409 });
+        }
+        throw error;
+      }
     },
 
     async upsertOidcUserAndWorkspace(input) {

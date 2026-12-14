@@ -458,7 +458,7 @@ backend/data directory. Deterministic coverage lives in
   Motion, Design and Cinema Studio template landings and the Design image, Cinema and Sound forms (`page_name=creative_studio`, with `studio_id`,
   `scene_id` and `landing`) and a model overview (`model_overview`). Filter and tab
   changes inside Explore are clicks, not further views. Clicks use areas `creative_nav` (reported with the page
-  the navigation is shown on, including `open_external` with `nav_target` in `['nano3', 'happywan']` and `in_overflow`), `explore_tabs`, `explore_spotlight`, `explore_featured`, `explore_feed`,
+  the navigation is shown on, including `in_overflow`), `explore_tabs`, `explore_spotlight`, `explore_featured`, `explore_feed`,
   `explore_collection`, `capability_index`, `studio_bar` and `model_overview`. Each `creative_nav` click and every
   creative `page_view` also carries `nav_layout` (`top` for the top tab bar, `sidebar` for the app sidebar), the
   primary navigation the build renders, so the two layouts can be compared. A generation submitted from a

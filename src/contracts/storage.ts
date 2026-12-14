@@ -84,7 +84,16 @@ export interface ObjectStreamResult {
   contentRange?: string;
 }
 
-export interface PresignGetOptions {
+/**
+ * Return the raw absolute S3 URL even when the same-origin browser storage proxy is enabled
+ * (`S3_BROWSER_PROXY`). Only for non-browser clients such as MCP agents; browser-facing
+ * callers must leave it unset.
+ */
+export interface SkipBrowserProxyOptions {
+  skipBrowserProxy?: boolean;
+}
+
+export interface PresignGetOptions extends SkipBrowserProxyOptions {
   expiresInSec?: number;
   responseContentDisposition?: string;
   responseContentType?: string;
@@ -92,7 +101,7 @@ export interface PresignGetOptions {
   cacheWindowSec?: number;
 }
 
-export interface PresignPutOptions {
+export interface PresignPutOptions extends SkipBrowserProxyOptions {
   contentType: string;
   contentLength?: number;
   expiresInSec?: number;
@@ -104,7 +113,7 @@ export interface MultipartPartInfo {
   readonly size?: number;
 }
 
-export interface PresignUploadPartOptions {
+export interface PresignUploadPartOptions extends SkipBrowserProxyOptions {
   contentLength?: number;
   expiresInSec?: number;
 }
@@ -148,6 +157,8 @@ export interface StoragePort {
   headObject(key: string): Promise<HeadObjectResult | null>;
   deleteObject(key: string): Promise<void>;
   deletePrefix(prefix: string): Promise<number>;
+  // Presigned URLs are browser-facing: with the storage proxy enabled they are same-origin
+  // `/motion-api/storage/*` URLs. Pass `skipBrowserProxy` for non-browser clients.
   presignPut(key: string, options: PresignPutOptions): Promise<string>;
   presignGet(key: string, options?: PresignGetOptions): Promise<string>;
   createMultipartUpload?(key: string, contentType: string): Promise<{ uploadId: string }>;

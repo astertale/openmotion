@@ -3,7 +3,7 @@ import { CloudError } from './errors.ts';
 export const WORKSPACE_ROLES = ['owner', 'admin', 'editor', 'viewer'] as const;
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 
-export const AUTH_MODES = ['oidc', 'dev'] as const;
+export const AUTH_MODES = ['oidc', 'dev', 'local'] as const;
 export type AuthMode = (typeof AUTH_MODES)[number];
 
 export const AUTH_METHODS = [

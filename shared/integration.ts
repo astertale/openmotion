@@ -29,7 +29,7 @@ export type StreamableHttpIntegrationTransport = {
   type: 'streamable-http';
   url: string;
   auth: {
-    mode: 'oidc' | 'dev';
+    mode: 'oidc' | 'dev' | 'local';
     oauth2: boolean;
     pat: boolean;
     devBypass?: boolean;
@@ -74,7 +74,7 @@ export function buildCloudIntegrationInfo(options: {
   gamePlayOrigin?: string | null;
   version: string;
   workspaceId?: string;
-  authMode: 'oidc' | 'dev';
+  authMode: 'oidc' | 'dev' | 'local';
   oauth2Enabled?: boolean;
   patEnabled?: boolean;
   authorizationServerUrl?: string;
@@ -179,7 +179,7 @@ export function isIntegrationInfo(value: IntegrationInfo): boolean {
     } catch {
       return false;
     }
-    return Boolean(transport.auth && ['oidc', 'dev'].includes(transport.auth.mode));
+    return Boolean(transport.auth && ['oidc', 'dev', 'local'].includes(transport.auth.mode));
   }
   const containerName = value?.deployment?.type === 'docker' ? value.deployment.containerName : undefined;
   const docker = Boolean(containerName

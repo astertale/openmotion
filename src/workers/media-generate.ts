@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { MAX_MEDIA_BYTES, mediaType } from '../../gateway/network.ts';
 import type { AssetReference } from '../../shared/asset-library.ts';
+import { isTokenhubVoiceCloneModelId } from '../../shared/tokenhub-audio-models.ts';
 import type { Model } from '../../shared/gateway.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
 import { CloudError, isCloudError } from '../contracts/errors.ts';
@@ -58,6 +59,8 @@ export interface GatewaySubmitInput {
   readonly prompt: string;
   readonly parameters: Record<string, unknown>;
   readonly inputs: readonly GatewayUploadedInput[];
+  /** Pinned workspace media read directly by tools that embed source bytes (voice cloning). */
+  readonly source?: { readonly bytes: Buffer; readonly mimeType: string };
 }
 
 export interface GatewayTaskOutput {
@@ -437,19 +440,34 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
     if (!remoteId) {
       await publishProgress('running', 'uploading', 10);
       const uploadedInputs: GatewayUploadedInput[] = [];
-      for (const [index, ref] of spec.references.entries()) {
+      // Voice cloning cannot use uploaded references: TokenHub takes the sample itself (base64), so the
+      // pinned workspace blob is read here instead of round-tripping through gateway.uploadReference.
+      let source: { bytes: Buffer; mimeType: string } | undefined;
+      if (isTokenhubVoiceCloneModelId(spec.modelId)) {
+        const sample = spec.references[0];
+        if (!sample) {
+          throw new CloudError('INVALID_ARGUMENT', 'Upload a 10–30 second voice sample first', { status: 400 });
+        }
         abortController.signal.throwIfAborted();
-        const refKey = workspaceBlobKey(workspaceId, ref.sha256);
-        const bytes = await deps.storage.getObjectBuffer(refKey, MAX_MEDIA_BYTES);
-        const uploaded = await deps.gateway.uploadReference(callCtx, {
-          bytes,
-          mimeType: ref.mimeType,
-          idempotencyKey: `${jobId}-upload-${index}`,
-        });
-        uploadedInputs.push({
-          remoteAssetId: uploaded.remoteAssetId,
-          ...(ref.role ? { role: ref.role } : {}),
-        });
+        source = {
+          bytes: await deps.storage.getObjectBuffer(workspaceBlobKey(workspaceId, sample.sha256), MAX_MEDIA_BYTES),
+          mimeType: sample.mimeType,
+        };
+      } else {
+        for (const [index, ref] of spec.references.entries()) {
+          abortController.signal.throwIfAborted();
+          const refKey = workspaceBlobKey(workspaceId, ref.sha256);
+          const bytes = await deps.storage.getObjectBuffer(refKey, MAX_MEDIA_BYTES);
+          const uploaded = await deps.gateway.uploadReference(callCtx, {
+            bytes,
+            mimeType: ref.mimeType,
+            idempotencyKey: `${jobId}-upload-${index}`,
+          });
+          uploadedInputs.push({
+            remoteAssetId: uploaded.remoteAssetId,
+            ...(ref.role ? { role: ref.role } : {}),
+          });
+        }
       }
 
       await publishProgress('running', 'submitting', 20);
@@ -461,6 +479,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
         prompt: spec.prompt,
         parameters: spec.parameters,
         inputs: uploadedInputs,
+        ...(source ? { source } : {}),
       });
 
       remoteId = submitted.remoteTaskId;

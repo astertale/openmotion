@@ -126,6 +126,9 @@ import {
 } from '../infra/redis.ts';
 import { ShutdownCoordinator } from '../infra/shutdown.ts';
 import { StorageService, resolveCorsAllowedOrigins } from '../infra/storage.ts';
+import type { StorageBrowserProxy } from '../infra/storage-proxy.ts';
+import { STORAGE_PROXY_BASE_PATH } from '../infra/storage-proxy.ts';
+import { createStorageProxyRoutes } from '../routes/storage-proxy.ts';
 import {
   CloudImportAssetsService,
   InMemoryMcpSessionStore,
@@ -360,6 +363,8 @@ export interface CreateApiAppDeps {
   readonly config: AppConfig;
   readonly db: Database;
   readonly storage: StoragePort;
+  /** When set, presigned URLs are same-origin and `ALL /motion-api/storage/*` relays them to S3. */
+  readonly storageProxy?: StorageBrowserProxy;
   readonly queues: ApiQueuesPort;
   readonly eventBus: ApiEventBusPort;
   readonly hotTextCache?: HotTextCachePort;
@@ -3399,6 +3404,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
   );
   app.route('/', createSessionsRouter({ workspace, catalog, exports: exportsService, cloudTracking }));
   app.route('/', createArchivesRouter({ archives }));
+  if (deps.storageProxy) {
+    // Same-origin relay of presigned S3 URLs (opt-in via S3_BROWSER_PROXY); mounts /motion-api/storage/*.
+    app.route(STORAGE_PROXY_BASE_PATH, createStorageProxyRoutes(deps.storageProxy));
+  }
   app.route(httpPaths.assetsMount, createAssetRoutes({ assetService: assets }));
   app.route('/motion-api', createExportRoutes({ exportService: exportsService }));
   app.route(
@@ -3830,6 +3839,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     defaultPresignPutTtlSec: config.S3_PRESIGN_PUT_TTL_SEC,
     defaultPresignGetTtlSec: config.S3_PRESIGN_GET_TTL_SEC,
     publicOrigin: config.APP_PUBLIC_ORIGIN,
+    browserProxy: config.S3_BROWSER_PROXY,
   });
   shutdown.register('storage', () => {
     storage.close();
@@ -3867,6 +3877,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     config,
     db: dbHandle.db,
     storage,
+    storageProxy: storage.browserProxy,
     queues,
     eventBus,
     hotTextCache,
@@ -3955,6 +3966,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     corsAllowedOrigins,
     historyCoalesceWindowMs: config.HISTORY_COALESCE_WINDOW_MS,
     s3PresignCacheWindowSec: config.S3_PRESIGN_CACHE_WINDOW_SEC,
+    s3BrowserProxy: config.S3_BROWSER_PROXY,
     authMode: config.AUTH_MODE,
     modelGatewayMode: config.MODEL_GATEWAY_MODE,
     sentryWebEnabled: Boolean(config.SENTRY_WEB_DSN),

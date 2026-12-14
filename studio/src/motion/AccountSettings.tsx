@@ -44,7 +44,7 @@ export interface CloudWorkspaceSummary {
 export interface CloudAccountSummary extends AccountSummary {
   userId?: string;
   appUserId?: string | null;
-  authMode?: 'oidc' | 'dev';
+  authMode?: 'oidc' | 'dev' | 'local';
   authMethod?: 'session_cookie' | 'pat' | 'oauth_bearer' | 'oidc_jwt' | 'dev_bypass';
   upgradeHandoffEnabled?: boolean;
   activeWorkspace?: CloudWorkspaceSummary | null;
@@ -82,7 +82,7 @@ export interface PersonalAccessTokenRecord {
 
 interface CloudSummaryApiResponse {
   authenticated?: boolean;
-  authMode?: 'oidc' | 'dev';
+  authMode?: 'oidc' | 'dev' | 'local';
   authMethod?: CloudAccountSummary['authMethod'];
   upgradeHandoffEnabled?: boolean;
   consoleUrl?: string;
@@ -536,6 +536,7 @@ export function AccountSettings({
   const account = state.account;
   const signedIn = account?.state === 'signed-in';
   const isDevMode = account?.authMode === 'dev';
+  const isLocalMode = account?.authMode === 'local';
   const activeWorkspace = account?.activeWorkspace;
   const workspaces = account?.workspaces ?? [];
   const canSwitchWorkspace = account?.authMethod === 'session_cookie' && workspaces.length > 1
@@ -862,11 +863,13 @@ export function AccountSettings({
               {signedIn && (
                 <section className="om-card om-account-summary">
                   <div>
-                    <h2 className="om-subtitle">{t(isDevMode ? 'Local developer session' : 'Connected to OpenDesign')}</h2>
+                    <h2 className="om-subtitle">{t(isDevMode ? 'Local developer session' : isLocalMode ? 'Local account' : 'Connected to OpenDesign')}</h2>
                     <p className="om-muted">
                       {t(isDevMode
                         ? 'Running in local development mode with the default local workspace.'
-                        : 'Signed in via OpenDesign OIDC. Your workspace, personal access tokens and model gateway stay in sync.')}
+                        : isLocalMode
+                          ? 'Signed in with a local account. Projects, assets and settings are scoped to your workspace.'
+                          : 'Signed in via OpenDesign OIDC. Your workspace, personal access tokens and model gateway stay in sync.')}
                     </p>
                     {(displayPlanName || displayBalance || (showWorkspaces && account.activeWorkspace)) && (
                       <div className="om-settings-tags">

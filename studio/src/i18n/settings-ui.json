@@ -534,7 +534,9 @@
     "Go to console": "前往控制台",
     "Remaining": "剩余",
     "{plan} plan": "{plan} 套餐",
-    "Plan quota": "套餐额度"
+    "Plan quota": "套餐额度",
+    "Local account": "本地账号",
+    "Signed in with a local account. Projects, assets and settings are scoped to your workspace.": "已使用本地账号登录，项目、资产和设置按工作区隔离。"
   },
   "ja": {
     "owner": "所有者",
@@ -840,7 +842,9 @@
     "Subscription & usage": "サブスクリプションと使用量",
     "Free plan": "無料プラン",
     "{plan} plan": "{plan} プラン",
-    "Plan quota": "プラン枠"
+    "Plan quota": "プラン枠",
+    "Local account": "ローカルアカウント",
+    "Signed in with a local account. Projects, assets and settings are scoped to your workspace.": "ローカルアカウントでサインインしています。プロジェクト、アセット、設定はワークスペースごとに分離されています。"
   },
   "ko": {
     "owner": "소유자",
@@ -1041,7 +1045,9 @@
     "Subscription & usage": "구독 및 사용량",
     "Free plan": "무료 플랜",
     "{plan} plan": "{plan} 플랜",
-    "Plan quota": "플랜 사용량"
+    "Plan quota": "플랜 사용량",
+    "Local account": "로컬 계정",
+    "Signed in with a local account. Projects, assets and settings are scoped to your workspace.": "로컬 계정으로 로그인했습니다. 프로젝트, 자산 및 설정은 워크스페이스별로 분리됩니다."
   },
   "de": {
     "owner": "Inhaber",
@@ -1242,7 +1248,9 @@
     "Subscription & usage": "Abo & Nutzung",
     "Free plan": "Kostenloser Plan",
     "{plan} plan": "{plan}-Plan",
-    "Plan quota": "Plankontingent"
+    "Plan quota": "Plankontingent",
+    "Local account": "Lokales Konto",
+    "Signed in with a local account. Projects, assets and settings are scoped to your workspace.": "Mit einem lokalen Konto angemeldet. Projekte, Assets und Einstellungen gelten nur für Ihren Arbeitsbereich."
   },
   "fr": {
     "owner": "Propriétaire",
@@ -1443,7 +1451,9 @@
     "Subscription & usage": "Abonnement et utilisation",
     "Free plan": "Forfait gratuit",
     "{plan} plan": "Forfait {plan}",
-    "Plan quota": "Quota du forfait"
+    "Plan quota": "Quota du forfait",
+    "Local account": "Compte local",
+    "Signed in with a local account. Projects, assets and settings are scoped to your workspace.": "Connecté avec un compte local. Les projets, ressources et paramètres sont limités à votre espace de travail."
   },
   "ru": {
     "owner": "Владелец",
@@ -1644,7 +1654,9 @@
     "Subscription & usage": "Подписка и использование",
     "Free plan": "Бесплатный тариф",
     "{plan} plan": "Тариф {plan}",
-    "Plan quota": "Лимит тарифа"
+    "Plan quota": "Лимит тарифа",
+    "Local account": "Локальная учётная запись",
+    "Signed in with a local account. Projects, assets and settings are scoped to your workspace.": "Вы вошли с локальной учётной записью. Проекты, ресурсы и настройки относятся к вашему рабочему пространству."
   },
   "es": {
     "owner": "Propietario",
@@ -1845,7 +1857,9 @@
     "Subscription & usage": "Suscripción y uso",
     "Free plan": "Plan gratuito",
     "{plan} plan": "Plan {plan}",
-    "Plan quota": "Cuota del plan"
+    "Plan quota": "Cuota del plan",
+    "Local account": "Cuenta local",
+    "Signed in with a local account. Projects, assets and settings are scoped to your workspace.": "Sesión iniciada con una cuenta local. Los proyectos, recursos y ajustes se limitan a tu espacio de trabajo."
   },
   "pt-BR": {
     "owner": "Proprietário",
@@ -2046,7 +2060,9 @@
     "Subscription & usage": "Assinatura e uso",
     "Free plan": "Plano gratuito",
     "{plan} plan": "Plano {plan}",
-    "Plan quota": "Cota do plano"
+    "Plan quota": "Cota do plano",
+    "Local account": "Conta local",
+    "Signed in with a local account. Projects, assets and settings are scoped to your workspace.": "Conectado com uma conta local. Projetos, recursos e configurações são restritos ao seu espaço de trabalho."
   },
   "it": {
     "owner": "Proprietario",
@@ -2247,7 +2263,9 @@
     "Subscription & usage": "Abbonamento e utilizzo",
     "Free plan": "Piano gratuito",
     "{plan} plan": "Piano {plan}",
-    "Plan quota": "Quota del piano"
+    "Plan quota": "Quota del piano",
+    "Local account": "Account locale",
+    "Signed in with a local account. Projects, assets and settings are scoped to your workspace.": "Accesso effettuato con un account locale. Progetti, risorse e impostazioni sono limitati al tuo workspace."
   },
   "tr": {
     "owner": "Sahip",
@@ -2448,6 +2466,8 @@
     "Subscription & usage": "Abonelik ve kullanım",
     "Free plan": "Ücretsiz plan",
     "{plan} plan": "{plan} planı",
-    "Plan quota": "Plan kotası"
+    "Plan quota": "Plan kotası",
+    "Local account": "Yerel hesap",
+    "Signed in with a local account. Projects, assets and settings are scoped to your workspace.": "Yerel hesapla oturum açıldı. Projeler, varlıklar ve ayarlar çalışma alanınıza özeldir."
   }
 }

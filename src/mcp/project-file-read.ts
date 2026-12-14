@@ -106,10 +106,12 @@ export async function readMcpProjectFile(
     await retainVersion();
     const key = resolveBlobStorageKey(auth.workspaceId, scope, id);
     const expiresAt = new Date(Date.now() + deps.expiresInSec * 1000).toISOString();
+    // MCP agents download from their own runtime, not from the Studio origin.
     const downloadUrl = await deps.storage.presignGet(key, {
       expiresInSec: deps.expiresInSec,
       responseContentType: file.mimeType,
       responseContentDisposition: buildContentDisposition('attachment', basename(path)),
+      skipBrowserProxy: true,
     });
     return { fileVersion: formatFileVersion(scope, id), downloadUrl, expiresAt };
   }

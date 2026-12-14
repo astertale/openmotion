@@ -917,10 +917,12 @@ export class CloudImportAssetsService {
         expiresAt,
       });
 
+      // MCP agents upload from their own runtime, not from the Studio origin.
       const uploadUrl = await this.deps.storage.presignPut(s3StagingKey, {
         contentType: file.mimeType,
         contentLength: file.bytes,
         expiresInSec: ttlSec,
+        skipBrowserProxy: true,
       });
 
       let licenseUpload: PrepareUploadTicketResult['licenseUpload'];
@@ -929,6 +931,7 @@ export class CloudImportAssetsService {
           contentType: 'text/plain; charset=utf-8',
           contentLength: licenseBytes,
           expiresInSec: ttlSec,
+          skipBrowserProxy: true,
         });
         licenseUpload = {
           uploadUrl: licenseUploadUrl,

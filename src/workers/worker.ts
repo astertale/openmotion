@@ -501,6 +501,7 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
       ? { defaultPresignCacheWindowSec: presignCacheWindowSec }
       : {}),
     publicOrigin: config.APP_PUBLIC_ORIGIN,
+    browserProxy: config.S3_BROWSER_PROXY,
   });
   const eventBus = new RedisEventBus(config.REDIS_URL);
   const queues = new QueueService(config.REDIS_URL, parseRenderFixtures(config.RENDER_FIXTURE_INPUTS));

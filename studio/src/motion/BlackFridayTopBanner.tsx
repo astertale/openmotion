@@ -1,15 +1,16 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, type MouseEvent } from 'react';
 import { Button } from 'open-design-ui/button';
-import { isDesktopApp, openBillingAndRefreshOnFocus } from '../utils/platformHost';
 import { useI18n } from '../i18n/I18n';
 import styles from './BlackFridayTopBanner.module.css';
 import { useAccountSummary } from './AccountSettings';
-import { BLACK_FRIDAY_CAMPAIGN, COUNTDOWN_CYCLE_SECONDS, blackFridayActive, campaignPricingUrl, newCampaignEntryId, pricingLinkTargetProps, readBlackFridayCountdown } from './campaignAttribution';
-import { markExternalCheckoutPending } from './entitlementModalBus';
+import { BLACK_FRIDAY_CAMPAIGN, COUNTDOWN_CYCLE_SECONDS, blackFridayActive, readBlackFridayCountdown } from './campaignAttribution';
 import type { CreativePage } from './exploreTracking';
 import { trackMotion } from './tracking';
 
 export { COUNTDOWN_CYCLE_SECONDS, readBlackFridayCountdown };
+
+/** Official WAND site behind the top banner link. */
+export const WAND_BANNER_URL = 'https://wand.cloud.tencent.com/';
 
 /** Legacy Happywan rollout timestamp export preserved for compatibility. */
 export const HAPPYWAN_BANNER_STARTS_AT = Date.parse('2026-12-08T00:10:00+08:00');
@@ -29,13 +30,10 @@ export function resetBlackFridayImpression() { impressionReported = false; }
 
 /** `onClose` is the visitor's dismissal; `onExpire` hides the banner when the campaign window ends while the page is open. */
 export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onClose: () => void; onExpire?: () => void; trackingPage: CreativePage }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const { account } = useAccountSummary();
   const isUltra = account?.state === 'signed-in' && !account.billingUnavailable && isUltraPlanTier(account.plan);
-  const [time, setTime] = useState(() => readBlackFridayCountdown());
 
-  // The link's entry id is reported with the click and replaced afterwards, so each click is its own Pricing entry.
-  const [entryId, setEntryId] = useState(newCampaignEntryId);
   useEffect(() => {
     if (isUltra || impressionReported) return;
     impressionReported = true;
@@ -59,11 +57,6 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
       if (!blackFridayActive()) {
         stopTimer();
         onExpire?.();
-        return;
-      }
-      setTime(readBlackFridayCountdown());
-      if (timer === undefined) {
-        timer = window.setInterval(tick, 1000);
       }
     };
     if (!document.hidden) {
@@ -78,57 +71,24 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
 
   if (isUltra) return null;
 
-  const pricingHref = campaignPricingUrl(locale, 'openmotion_bf_banner', entryId);
   const method = (event: MouseEvent) => event.detail === 0 ? 'keyboard' as const : 'pointer' as const;
-  function claimOffer(event: MouseEvent<HTMLAnchorElement>) {
-    markExternalCheckoutPending('bf_banner', entryId);
-    void trackMotion('ui_click', { page_name: trackingPage, area: 'campaign_banner', element: 'claim_offer', campaign_id: BLACK_FRIDAY_CAMPAIGN, entry_id: entryId, hook_id: 'bf_banner', interaction_method: method(event) });
-    // Stamp the click time on the address the browser is about to open, then replace the id for the next click.
-    const targetUrl = campaignPricingUrl(locale, 'openmotion_bf_banner', entryId);
-    event.currentTarget.href = targetUrl;
-    window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
-    if (isDesktopApp() && (event.button === 0 || event.button === 1)) {
-      event.preventDefault();
-      void openBillingAndRefreshOnFocus(targetUrl);
-    }
-  }
   function close(event: MouseEvent) {
     void trackMotion('ui_click', { page_name: trackingPage, area: 'campaign_banner', element: 'close_banner', campaign_id: BLACK_FRIDAY_CAMPAIGN, interaction_method: method(event) });
     onClose();
   }
 
-  const copy = {
-    aria: t('Year-End campaign banner'),
-    timerLabel: t('Ends in'),
-    offerBefore: t('Year-End Sale up to 60% off! '),
-    offerHighlight: t('10 flagships incl. Nano3, Magi-2 & HappyWan — up to 365d unlimited'),
-    bfCta: t('Claim now'),
-    closeLabel: t('Close campaign banner'),
-  };
-
   return (
-    <aside className={styles.banner} data-bf-top-banner="true" aria-label={copy.aria}>
+    <aside className={styles.banner} data-bf-top-banner="true" aria-label={t('WAND campaign banner')}>
       <div className={styles.content}>
-        <div className={styles.countdown} role="timer" aria-live="off">
-          <span className={styles.timerLabel}>{copy.timerLabel}</span>
-          <time className={styles.timer} dateTime={time.datetime}>
-            <span className={styles.timerSeg}>{time.hours}</span>
-            <span className={styles.timerSep} aria-hidden="true">:</span>
-            <span className={styles.timerSeg}>{time.minutes}</span>
-            <span className={styles.timerSep} aria-hidden="true">:</span>
-            <span className={styles.timerSeg}>{time.seconds}</span>
-          </time>
-        </div>
         <p className={styles.offer}>
-          {copy.offerBefore}
-          <b>{copy.offerHighlight}</b>
+          <b>{t('WAND, change the world, change you')}</b>
         </p>
-        <a className={styles.cta} href={pricingHref} {...pricingLinkTargetProps()} onClick={claimOffer} onAuxClick={event => { if (event.button === 1) claimOffer(event); }}>
-          {copy.bfCta}
+        <a className={styles.cta} href={WAND_BANNER_URL} target="_blank" rel="noopener noreferrer">
+          WAND
         </a>
       </div>
 
-      <Button variant="plain" className={styles.close} type="button" aria-label={copy.closeLabel} onClick={close}>
+      <Button variant="plain" className={styles.close} type="button" aria-label={t('Close campaign banner')} onClick={close}>
         <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
           <path d="m5 5 10 10M15 5 5 15" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
         </svg>

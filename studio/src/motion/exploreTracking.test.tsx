@@ -73,14 +73,3 @@ it('stamps product_surface=opengame on Game Studio page_view', () => {
   });
   expectAdmitted();
 });
-
-it('admits creative_nav open_external clicks for nano3 and happywan without leaking raw URLs', () => {
-  explore.reportCreativeClick('explore', 'creative_nav', 'open_external', { navTarget: 'nano3', inOverflow: false });
-  explore.reportCreativeClick('mcp', 'creative_nav', 'open_external', { navTarget: 'happywan', inOverflow: true });
-  expect(of('ui_click').map(row => row.properties)).toEqual([
-    { page_name: 'explore', area: 'creative_nav', element: 'open_external', nav_layout: 'top', nav_target: 'nano3', in_overflow: false },
-    { page_name: 'mcp', area: 'creative_nav', element: 'open_external', nav_layout: 'top', nav_target: 'happywan', in_overflow: true },
-  ]);
-  expect(JSON.stringify(sent)).not.toMatch(/https?:|banana3\.live|happywan4\.live/i);
-  expectAdmitted();
-});

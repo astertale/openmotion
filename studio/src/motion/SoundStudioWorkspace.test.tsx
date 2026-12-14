@@ -289,8 +289,8 @@ describe('SoundSceneTabs', () => {
       'dubbing',
       'stems',
     ]);
-    expect(buttons.filter(b => b.dataset.status === 'live')).toHaveLength(3);
-    expect(buttons.filter(b => b.dataset.status === 'soon')).toHaveLength(4);
+    expect(buttons.filter(b => b.dataset.status === 'live')).toHaveLength(4);
+    expect(buttons.filter(b => b.dataset.status === 'soon')).toHaveLength(3);
     expect(buttons.every(b => !b.disabled)).toBe(true);
 
     const dubbingBtn = host.querySelector<HTMLButtonElement>('button[data-sound-tab="dubbing"]')!;
@@ -1000,7 +1000,7 @@ describe('SoundStudioWorkspace', () => {
 
   it('renders focused Input -> Output capability schematic on Soon tabs and pivots cleanly to active tabs', async () => {
     const soonTabs = SOUND_TABS.filter(tab => tab.status === 'soon');
-    expect(soonTabs.map(t => t.id)).toEqual(['voice-clone', 'voice-changer', 'dubbing', 'stems']);
+    expect(soonTabs.map(t => t.id)).toEqual(['voice-changer', 'dubbing', 'stems']);
 
     for (const tab of soonTabs) {
       const studio = makeStudio(tab.id);
